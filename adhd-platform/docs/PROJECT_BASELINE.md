@@ -41,8 +41,9 @@ D:\ADHD-Website-release\        ← Git root
 | 路徑 | 狀態 |
 |---|---|
 | `C:\Dev\ADHD-Website-maintenance` | 2026-08-15 建立的維運 checkout，**已不存在**（2026-09-06 複查 `C:\Dev` 為空目錄） |
-| `06_ADHD專案與家長支持\...\01_115年度赤子心倡議與網站\115年度ADHD專案\ADHD-Website` | 同一個 GitHub remote 的**舊 checkout**，停在 `4972743`（2026-06-08），是改版前的純靜態 HTML 站，與現行 React 版本無關。已於 2026-09-06 移除其 `origin` remote 並加警示檔 |
-| `06_ADHD專案與家長支持\...\115年度ADHD專案\ADHD-Website` | 只剩一個空的 `.git`（內含單一 `index` 檔、無 objects／HEAD／refs），OneDrive 同步殘骸 |
+| OneDrive 內的兩個舊 checkout | 改版前的純靜態 HTML 站（`4972743`／2026-06、`4f2592a`／2026-03）。兩者 `origin` 都曾指向本 repo，會讓人誤判成正式版。2026-09-06 已移除 remote 並封存，詳細位置記在 OneDrive 的 `00_進行中專案\ADHD專管系統\MOC.md`（不寫在本公開 repo） |
+
+2026-09-06 起，全機只有 `D:\ADHD-Website-release` 這一個 checkout 的 `origin` 指向本 repo，可用 `git remote get-url origin` 直接判定。
 
 開始工作前必須驗證：
 
