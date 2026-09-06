@@ -1,7 +1,8 @@
 # Codex 接管基準與維運界線
 
 建立日期：2026-08-15（Asia/Taipei）
-狀態：接管初始快照；本次不修改網站功能或正式資料。
+狀態：**歷史快照，已被取代。** 本文只保留 2026-08-15 當天的接管紀錄供追溯，不可當成現行基準使用。
+現行基準一律看 [`PROJECT_BASELINE.md`](PROJECT_BASELINE.md)（權威 checkout、正式 commit、部署與版本對齊判準都在那裡）。
 
 ## 1. 權威版本
 
@@ -14,7 +15,7 @@
 | 正式站 | <https://jin40225-boop.github.io/ADHD-Website/> |
 | 接管前 Pages run | `31459031668` / success |
 | 線上 JS bundle | `assets/index-V-YSIL9W.js` |
-| 本機維運 checkout | `C:\Dev\ADHD-Website-maintenance` |
+| 本機維運 checkout | ~~`C:\Dev\ADHD-Website-maintenance`~~ ← **此路徑已不存在**，現為 `D:\ADHD-Website-release` |
 | Supabase project ref | `sssseazkhiswjhtmbluh` |
 
 使用者已裁決「目前線上版本為最新」。因此開工時先同步 `origin/main`，再由成功 Pages run 與正式站證明部署；不以任一舊路徑或離線副本覆蓋線上。

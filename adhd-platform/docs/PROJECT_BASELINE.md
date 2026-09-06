@@ -27,21 +27,27 @@
 
 ## 2. 權威 checkout 與副本邊界
 
-**2026-08-27 更正**：`D:\ADHD-Website-release` 現在可用，而且是這一輪十一個工作包的實際施工位置；`C:\Dev\ADHD-Website-maintenance`（2026-08-15 建立的那份）**已不存在**。權威 checkout 回到 `D:\ADHD-Website-release`。以下為 2026-08-15 當時的記載，保留供追溯：
-
-歷史正式 checkout 於 2026-08-04 記錄為 `D:\ADHD-Website-release`。2026-08-15 接管時該路徑不可用，因此已從 GitHub `main` 建立一份不在 OneDrive 的乾淨維運 checkout：
+**唯一權威 checkout（2026-09-06 實測確認）**：
 
 ```text
-C:\Dev\ADHD-Website-maintenance\  ← Git root
-└─ adhd-platform\              ← React／Supabase app
+D:\ADHD-Website-release\        ← Git root
+└─ adhd-platform\               ← React／Supabase app
 ```
 
-遷移原因：OneDrive 同步會在 `node_modules` 造成檔案損壞，導致 `npm run typecheck` 無法通過。遷移後 468 檔案驗證一致、`npm ci` 與 `typecheck` 均通過。OneDrive 專案資料夾內已無程式碼，只放文件。
+不在 OneDrive 內，因為 OneDrive 同步會損壞 `node_modules` 並導致 `npm run typecheck` 無法通過。OneDrive 的專案資料夾（`00_進行中專案\ADHD專管系統\`）此後只放文件，不放程式碼。
+
+**已作廢的路徑，任何文件再提到都以本節為準：**
+
+| 路徑 | 狀態 |
+|---|---|
+| `C:\Dev\ADHD-Website-maintenance` | 2026-08-15 建立的維運 checkout，**已不存在**（2026-09-06 複查 `C:\Dev` 為空目錄） |
+| `06_ADHD專案與家長支持\...\01_115年度赤子心倡議與網站\115年度ADHD專案\ADHD-Website` | 同一個 GitHub remote 的**舊 checkout**，停在 `4972743`（2026-06-08），是改版前的純靜態 HTML 站，與現行 React 版本無關。已於 2026-09-06 移除其 `origin` remote 並加警示檔 |
+| `06_ADHD專案與家長支持\...\115年度ADHD專案\ADHD-Website` | 只剩一個空的 `.git`（內含單一 `index` 檔、無 objects／HEAD／refs），OneDrive 同步殘骸 |
 
 開始工作前必須驗證：
 
 ```powershell
-Set-Location "C:\Dev\ADHD-Website-maintenance"
+Set-Location "D:\ADHD-Website-release"
 git rev-parse --show-toplevel
 git remote get-url origin
 git status -sb
@@ -173,7 +179,7 @@ npm audit --omit=dev       0 high vulnerabilities
 ### A. 先恢復事實
 
 ```powershell
-Set-Location "C:\Dev\ADHD-Website-maintenance"
+Set-Location "D:\ADHD-Website-release"
 git status -sb
 git remote -v
 git fetch origin
