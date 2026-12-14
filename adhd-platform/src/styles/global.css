@@ -61,6 +61,7 @@ a:hover {
   .ui-navbar__links--open {
     max-height: calc(100vh - 100% - 2px);
     max-height: calc(100dvh - 100% - 2px);
+    flex-wrap: nowrap;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
