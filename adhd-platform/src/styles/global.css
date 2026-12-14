@@ -39,3 +39,33 @@ a:hover {
   outline: 2px solid var(--accent-highlight);
   outline-offset: 2px;
 }
+
+.skip-to-main {
+  position: fixed;
+  top: .5rem;
+  left: .5rem;
+  z-index: 50;
+  padding: .5rem 1rem;
+  background: var(--ui-cream);
+  color: var(--ui-brown);
+  transform: translateY(calc(-100% - 1rem));
+}
+
+.skip-to-main:focus {
+  transform: none;
+  outline: 2px solid currentColor;
+}
+
+@media (max-width: 700px) {
+  /* 百分比以導覽列高度為準，橫放手機也能捲到最後一項。 */
+  .ui-navbar__links--open {
+    max-height: calc(100vh - 100% - 2px);
+    max-height: calc(100dvh - 100% - 2px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 700px) {
+  .ui-navbar__links--open > * { flex-shrink: 0; }
+}
