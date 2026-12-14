@@ -55,8 +55,9 @@ export default function PublicLayout() {
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden bg-cream bg-dots">
+      <a className="skip-to-main" href="#public-main">跳至主要內容</a>
       <NavBar brand="大A彥宇" homeHref="/" items={items} linkAs={RouterAnchor} />
-      <main className="flex-1">
+      <main id="public-main" tabIndex={-1} className="flex-1">
         <Outlet />
       </main>
       <Footer
