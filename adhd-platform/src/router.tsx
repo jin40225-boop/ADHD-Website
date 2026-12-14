@@ -28,6 +28,7 @@ import ConfirmResultPage from '@/pages/public/ConfirmResultPage';
 const InstructorAvailabilityPage = lazy(() => import('@/pages/InstructorAvailabilityPage'));
 const OperationsOverviewPage = lazy(() => import('@/admin/pages/OperationsOverviewPage'));
 const TasksPage = lazy(() => import('@/admin/pages/TasksPage'));
+const ReviewDeskPage = lazy(() => import('@/admin/pages/ReviewDeskPage'));
 const InboxPage = lazy(() => import('@/admin/pages/InboxPage'));
 const PeoplePage = lazy(() => import('@/admin/pages/PeoplePage'));
 const RegistrationsPage = lazy(() => import('@/admin/pages/RegistrationsOperationsPage'));
@@ -83,6 +84,7 @@ const router = createBrowserRouter([
   { path: '/admin', element: <RequireAuth><RequireAdmin><AdminShell /></RequireAdmin></RequireAuth>, children: [
     { index: true, element: withSuspense(<OperationsOverviewPage />) },
     { path: 'tasks', element: withSuspense(<TasksPage />) },
+    { path: 'review', element: withSuspense(<ReviewDeskPage />) },
     { path: 'inbox', element: withSuspense(<InboxPage />) },
     { path: 'people', element: withSuspense(<PeoplePage />) },
     { path: 'registrations', element: withSuspense(<RegistrationsPage />) },

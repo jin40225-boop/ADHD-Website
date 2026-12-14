@@ -18,6 +18,7 @@
   {"route":"/feedback","title":"活動回饋與聯繫｜大A彥宇","description":"提供活動回饋、合作或聯繫需求。"},
   {"route":"/admin/login","title":"管理後台登入｜ADHD 專案","description":"ADHD 專案行政管理系統登入頁。"},
   {"route":"/admin","title":"管理總覽｜ADHD 專案","description":"ADHD 專案行政管理系統。"},
+  {"route":"/admin/review","title":"報名與場次核對｜ADHD 專案","description":"核對報名、名額及回信待辦。"},
   {"route":"/admin/registrations","title":"報名管理｜ADHD 專案","description":"管理 ADHD 專案報名資料。"},
   {"route":"/admin/sessions","title":"場次管理｜ADHD 專案","description":"管理 ADHD 專案場次資料。"},
   {"route":"/admin/instructors","title":"講師排程｜ADHD 專案","description":"管理講師與排程資料。"},

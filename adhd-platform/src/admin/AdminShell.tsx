@@ -14,6 +14,7 @@ interface NavItem { to: string; label: string; icon: LucideIcon; end?: boolean }
 const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   { label: '今日工作', items: [
     { to: '/admin', label: '工作總覽', icon: LayoutDashboard, end: true },
+    { to: '/admin/review', label: '報名與場次核對', icon: ClipboardCheck },
     { to: '/admin/tasks', label: '追蹤任務', icon: ListTodo },
     { to: '/admin/inbox', label: '整合收件匣', icon: Inbox },
   ]},

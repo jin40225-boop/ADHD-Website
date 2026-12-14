@@ -1,0 +1,34 @@
+.review-desk{font:18px/1.6 "Microsoft JhengHei","Noto Sans TC",sans-serif;color:#2D251A;background:#FFF9F2;max-width:1100px;margin:auto;padding:22px;overflow-wrap:anywhere}
+.review-desk *{box-sizing:border-box;min-width:0}
+.review-desk h1{font-size:28px;line-height:1.4;margin:4px 0}
+.review-desk h2{font-size:22px;margin:20px 0 12px}
+.review-desk small{font-size:14px;color:#7A6953}
+.review-desk :is(button,a,input,select){font-family:inherit;font-size:16px;font-weight:700;line-height:1.6;color:#1576C0;cursor:pointer;background:white;border:2px solid #ECDFCA;border-radius:999px;padding:8px 16px;display:inline-block;text-decoration:none}
+.review-desk :is(button,a):hover{border-color:#3DA5F5}
+.review-desk :focus-visible{outline:3px solid #1576C0;outline-offset:2px}
+.review-desk :is(.rd-primary,[aria-pressed=true]){color:white;background:#1576C0;border-color:#1576C0}
+.review-desk :is(.rd-top,nav,.rd-actions,.rd-log,.rd-badges){display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.review-desk :is(.rd-top,.rd-log){justify-content:space-between}
+.review-desk nav{margin:16px 0}
+.review-desk nav a{background:transparent;border:0;padding:8px 8px 8px 0;text-decoration:underline;text-underline-offset:4px}
+.review-desk .rd-warn{background:#FFF1E6;color:#A84A1C;padding:8px 12px;border-radius:14px;margin:12px 0}
+.review-desk .rd-log{background:#E8F8F5;color:#0B7566;padding:12px;margin:12px 0;border-radius:14px}
+.review-desk :is(.rd-filters,.rd-tabs,article){display:grid;gap:12px;align-items:center}
+.review-desk .rd-filters{grid-template-columns:2fr 1fr}
+.review-desk label{font-size:16px;font-weight:700}
+.review-desk :is(select,input){display:block;width:100%;border-radius:14px;color:#50412E;margin-top:4px;font-weight:400;height:48px}
+.review-desk .rd-tabs{grid-template-columns:repeat(4,1fr);margin-top:20px}
+.review-desk article{grid-template-columns:1fr 1.5fr 1fr;background:white;border:2px solid #ECDFCA;border-radius:16px;padding:16px;margin-bottom:12px}
+.review-desk .rd-badges span{color:#6b47b3;background:#F4EEFD;padding:4px 8px;font-size:14px;border-radius:999px;margin-top:4px}
+.review-desk .rd-badges span+span{color:#0B7566;background:#E8F8F5}
+@media(max-width:850px){
+ .review-desk{padding:12px}
+ .review-desk :is(article,.rd-filters){grid-template-columns:1fr}
+ .review-desk .rd-tabs{grid-template-columns:repeat(2,1fr);gap:8px}
+ .review-desk .rd-tabs button{padding:8px 4px}
+}
+.review-desk summary{cursor:pointer;font-size:16px;font-weight:700;padding:8px 0;color:#1576C0}
+.review-desk details{margin:8px 0}
+.review-desk .rd-shortcuts{border-bottom:2px solid #ECDFCA;margin-bottom:16px}
+.review-desk .rd-tabs{margin-top:12px}
+.review-desk .rd-warn{font-size:16px}
