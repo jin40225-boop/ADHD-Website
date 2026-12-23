@@ -38,6 +38,7 @@ jobs:
       - run: npm run check:operations
       - run: npm run check:mailstate
       - run: npm run check:mailsandbox
+      - run: npm run check:mailrecipients
       - run: npm run check:sessionphase
       - run: npm run deploy
         env:
