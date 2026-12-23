@@ -61,6 +61,12 @@ npx supabase functions deploy mcp --no-verify-jwt
 
 `scripts/deploy-supabase-operations.ps1` 也走同一套 CLI 部署（寄信函式共用 `supabase/functions/_shared/`，不能只上傳單一檔案）。它不會套用 `20261223000051`，變更檔仍要用上面的 `db push`。
 
+### 後台函式身分守門（20261223000053）
+
+沒登入或不是成員的人，原本也能呼叫改報名狀態、換場次的函式。這支可以單獨先套，不必等前台或函式更新，套完不影響負責人與專案管理者。
+
+套用後驗收：後台改一筆自己的測試報名狀態要成功；用沒登入的身分呼叫要得到 permission denied。離線測試：`node scripts/test-admin-rpc-guard-db.mjs`。
+
 ### 寄信沙盒（20261223000051）的發布順序
 
 1. **先套變更檔**（`db push`；先用 `migration list` 確認沒有其他不該一起套的檔）。
