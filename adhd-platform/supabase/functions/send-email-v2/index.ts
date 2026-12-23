@@ -166,7 +166,7 @@ Deno.serve(async (req) => {
     }
 
     /* ------------------------- 單一報名 ------------------------- */
-    const { data: registration } = await admin.from('registrations').select('id,project_id,email,contact_id,thread_id,session_ids').eq('id', registrationId).maybeSingle();
+    const { data: registration } = await admin.from('registrations').select('id,project_id,email,contact_id,thread_id,session_ids,status').eq('id', registrationId).maybeSingle();
     if (!registration) return jsonResponse({ error: '找不到報名紀錄' }, 404);
     const caller = await requireProjectAdmin(req, admin, registration.project_id); if (!caller) return jsonResponse({ error: 'FORBIDDEN' }, 403); actorId = caller.userId;
     // 畫面上看到的收件人和實際會寄到的不同（別處改過信箱、分頁放太久）就不寄。舊分頁沒帶這欄，照舊寄出。
@@ -179,7 +179,8 @@ Deno.serve(async (req) => {
     const accessToken = await getGoogleAccessToken();
 
     // 信末的確認按鈕（裁決 12）。呼叫端明確要才附：沒講清楚時少附看得出來，多附寄出去才發現。
-    const attachConfirmButtons = input.attachConfirmButtons === true;
+    // 候補還沒有位子，請他確認出席會讓人誤以為錄取了；按「請假改期」還會丟掉候補身分。
+    const attachConfirmButtons = input.attachConfirmButtons === true && String(registration.status).toLowerCase() !== 'waitlist';
 
     // 沙盒到此為止：確認連結、信件串、報名欄位、草稿一律不碰。
     if (gate.sandbox) {

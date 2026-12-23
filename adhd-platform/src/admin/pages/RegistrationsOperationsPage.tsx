@@ -219,6 +219,9 @@ export default function RegistrationsOperationsPage() {
     } catch (e) { setError(e instanceof Error ? e.message : '匯入歷史往來失敗'); }
   };
 
+  /** 候補還沒有位子，信裡不附確認出席的連結（寄信函式也會擋）。 */
+  const waitlisted = current?.registration.status?.toLowerCase() === 'waitlist';
+
   /** 載入範本：變數在這裡就替換完成，使用者審閱到的即是實際會寄出的字。 */
   const loadTemplate = (templateId: string) => {
     const template = templates.find((item) => item.id === templateId);
@@ -239,7 +242,7 @@ export default function RegistrationsOperationsPage() {
       isFollowUp,
       // 確認按鈕只對「要對方回覆出席與否」的信有意義，而且要有場次可掛——沒有場次的 token
       // 會帶著 session_id = null 存進去，事後看不出那次確認是針對哪一場。
-      attachButtons: hasSession && (kind === 'confirm' || kind === 'follow_up'),
+      attachButtons: hasSession && !waitlisted && (kind === 'confirm' || kind === 'follow_up'),
     });
     setMissingVars([...new Set([...subject.missing, ...body.missing])]);
   };
@@ -256,18 +259,19 @@ export default function RegistrationsOperationsPage() {
     try {
       const result = await invokeSendEmail({
         registrationId: current.registration.id, expectedTo: to, subject: compose.subject, body: compose.body,
-        cc: compose.cc, attachConfirmButtons: compose.attachButtons, isFollowUp: compose.isFollowUp,
+        cc: compose.cc, attachConfirmButtons: compose.attachButtons && !waitlisted, isFollowUp: compose.isFollowUp,
       });
-      await reload();
+      // 信已經寄出，重新讀取失敗不能說成沒寄成功，否則會重寄一次。
+      const stale = await reload().then(() => '', () => '畫面沒有更新成功，請重新整理，不要重寄。');
       // 測試信沒有真的寄給對方，草稿留著，之後正式寄不必重打。
-      if (result.sandbox) { setError(undefined); setNotice(`測試信已寄到測試信箱（原本要寄給 ${who}），報名狀態沒有改變`); return; }
+      if (result.sandbox) { setError(undefined); setNotice(`測試信已寄到測試信箱（原本要寄給 ${who}），報名狀態沒有改變。${stale}`); return; }
       // 寄送中換了人，畫面上的信稿已經是另一份，不能清。
       if (draftSerial.current === serial) {
         setCompose({ templateId: '', subject: '', body: '', attachButtons: false, isFollowUp: false, cc: [], stamp: undefined });
         setMissingVars([]);
       }
       setError(undefined);
-      setNotice(`已寄給 ${who}。信件狀態轉為「${result.mailState === 'reminded' ? '已催覆' : '已寄出・等待回覆'}」，已寄信提醒已勾起。`);
+      setNotice(`已寄給 ${who}。信件狀態轉為「${result.mailState === 'reminded' ? '已催覆' : '已寄出・等待回覆'}」，已寄信提醒已勾起。${stale}`);
     } catch (e) {
       const message = e instanceof Error ? e.message : '寄信失敗';
       setError(draftSerial.current === serial ? message : `寄給 ${who} 沒有成功：${message}`);
@@ -406,8 +410,8 @@ export default function RegistrationsOperationsPage() {
               這些變數在這筆報名上沒有值，原樣留在文字裡沒有替換：<b>{missingVars.map((name) => `{{${name}}}`).join('、')}</b>。寄出前請自己補掉。
             </OpsNotice> : null}
             <label className="ops-inline-check">
-              <input type="checkbox" checked={compose.attachButtons} onChange={(e) => setCompose({ ...compose, attachButtons: e.target.checked })} />
-              信末自動附「✅ 我確認出席／🔁 我需要請假改期」兩個連結（對方一點，系統就記錄並更新狀態）
+              <input type="checkbox" checked={compose.attachButtons && !waitlisted} disabled={waitlisted} onChange={(e) => setCompose({ ...compose, attachButtons: e.target.checked })} />
+              {waitlisted ? '候補還沒有位子，不附確認出席的連結' : '信末自動附「✅ 我確認出席／🔁 我需要請假改期」兩個連結（對方一點，系統就記錄並更新狀態）'}
             </label>
             <label className="ops-inline-check">
               <input type="checkbox" checked={compose.isFollowUp} onChange={(e) => setCompose({ ...compose, isFollowUp: e.target.checked })} />

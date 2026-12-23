@@ -252,13 +252,16 @@ export function resolveBulkRecipients(
       ? fromSession.map((item) => ({ email: (item.email ?? '').trim(), registrationId: item.registrationId }))
       : [{ email: (contact.primaryEmail ?? '').trim(), registrationId: undefined }];
     if (!targets.some((target) => target.email)) { skipped.push({ displayName: contact.displayName, reason: '沒有信箱' }); continue; }
+    let listed = 0;
     for (const target of targets) {
       // 同一個信箱只寄一封。
       const key = target.email.toLowerCase();
       if (!key || addresses.has(key)) continue;
+      listed += 1;
       addresses.add(key);
       recipients.push({ contactId, displayName: contact.displayName, email: target.email, via: source, ...(target.registrationId ? { registrationId: target.registrationId } : {}) });
     }
+    if (!listed) skipped.push({ displayName: contact.displayName, reason: '和名單上另一位用同一個信箱，只寄一封' });
   }
   recipients.sort((a, b) => a.displayName.localeCompare(b.displayName, 'zh-Hant'));
   return { recipients, skipped };

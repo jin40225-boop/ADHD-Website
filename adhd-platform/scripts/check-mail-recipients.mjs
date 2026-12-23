@@ -154,6 +154,11 @@ await check('7 沒明講就不附確認按鈕；明確 true 才附', async () =>
   const asked = await send({ ...one, attachConfirmButtons: true });
   assert.equal(asked.writes.filter((w) => w.table === 'attendance_confirmations').length, 1);
 });
+await check('7 候補者就算要求附，也不附確認出席連結；信照寄', async () => {
+  const result = await send({ ...one, attachConfirmButtons: true }, { registrations: [{ id: 'r1', project_id: 'p', email: 'Parent@Example.com', contact_id: 'c1', thread_id: null, session_ids: ['s1'], status: 'waitlist' }] });
+  assert.equal(result.status, 200); assert.equal(result.mails.length, 1);
+  assert.equal(result.writes.filter((w) => w.table === 'attendance_confirmations').length, 0);
+});
 
 const listed = (extra = {}) => ({ recipients: [{ contactId: 'c1', registrationId: 'r1', email: 'parent@example.com' }], ...letter, ...extra });
 await check('6 群發寄到該筆報名的信箱，紀錄的也是它', async () => {

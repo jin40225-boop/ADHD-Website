@@ -365,7 +365,7 @@ export default function DocumentsPage() {
         群發一次就寄給所有人，沒有逐封補的機會，所以寄出鈕會停用到這些空格被處理掉為止。
       </OpsNotice> : null}
       <div className="ops-panel-header" style={{ marginTop: '.8rem' }}><div><h2>最終名單（{recipients.length} 人）</h2><p>去重後的實際收件人。點 ✕ 可把某人從這次群發排除。</p></div></div>
-      {recipients.length ? <div className="ops-chip-row">{recipients.map((recipient) => <span className="ops-member-chip" key={recipient.contactId}>
+      {recipients.length ? <div className="ops-chip-row">{recipients.map((recipient) => <span className="ops-member-chip" key={`${recipient.contactId}:${recipient.email}`}>
         {recipient.displayName}（{recipient.email}）<span className="ops-cell-legacy">{recipient.via}</span>
         <button type="button" title="這次不寄給他" onClick={() => { setConfirming(false); setBulk({ ...bulk, excludeIds: [...bulk.excludeIds, recipient.contactId] }); }}>✕</button>
       </span>)}</div> : <EmptyPanel title="還沒有收件人" description="先勾選類群，或加選特定人。" />}
