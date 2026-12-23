@@ -251,7 +251,7 @@ export default function RegisterPage({ slug, showPastSessions = false }: { slug:
           <div className="warm-card p-10 text-center space-y-4 border-line-green">
             <h1 className="text-2xl font-extrabold text-line-green">{submittedMessage(slug).title}</h1>
             {submittedMessage(slug).lines.map((line) => <p key={line} className="text-base leading-relaxed">{line}</p>)}
-            <p className="text-sm text-brown/80">沒看到信時，請先找垃圾信件匣。</p>
+            <p className="text-sm text-brown/80">我們寄的信有時會跑進垃圾信件匣，找不到時請先看那裡。</p>
             <Link to="/" className="btn-warm inline-block">回首頁</Link>
           </div>
         ) : (

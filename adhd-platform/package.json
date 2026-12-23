@@ -14,7 +14,8 @@
     "check:operations": "node scripts/check-admin-operations.mjs",
     "check:mailstate": "node scripts/check-mail-state.mjs",
     "check:mailsandbox": "node scripts/check-mail-sandbox.mjs",
-    "check:sessionphase": "node scripts/check-session-phase.mjs"
+    "check:sessionphase": "node scripts/check-session-phase.mjs",
+    "check:mailrecipients": "node scripts/check-mail-recipients.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",

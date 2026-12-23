@@ -13,7 +13,7 @@ import { WarmButton } from '@/components/ui/WarmButton/WarmButton';
 import { adminListEmailTemplates, adminListProjects, adminListSessions, invokeBulkEmail, invokeGenerateDocument } from '@/lib/api';
 import { listContactGroups, listContacts, listGeneratedDocuments } from '../operations/api';
 import type { ContactGroupRecord, ContactRecord, GeneratedDocumentRecord } from '../operations/types';
-import { applyTemplate, buildBulkContext, residualVariables, resolveBulkRecipients, sessionAttendeeIds } from '../operations/emailCompose';
+import { SESSION_VARIABLES, applyTemplate, buildBulkContext, residualVariables, resolveBulkRecipients, sessionRegistrants, sessionStamp } from '../operations/emailCompose';
 import { groupTemplates } from '../operations/templateGroups';
 import { EmptyPanel, InlineSpinner, OpsNotice, PageHeader } from '../operations/components';
 import { sessionDateText, sessionTimeText } from '../operations/SessionTable';
@@ -94,7 +94,7 @@ export default function DocumentsPage() {
   const [contacts, setContacts] = useState<ContactRecord[]>([]); const [templates, setTemplates] = useState<EmailTemplate[]>([]);
   const [loading, setLoading] = useState(true); const [error, setError] = useState<string>(); const [notice, setNotice] = useState<string>();
   const [docType, setDocType] = useState(DOC_TYPES[0]); const [scope, setScope] = useState('all-h2'); const [note, setNote] = useState('');
-  const [bulk, setBulk] = useState({ groupIds: [] as string[], includeIds: [] as string[], excludeIds: [] as string[], sessionId: '', templateId: '', subject: '', body: '' });
+  const [bulk, setBulk] = useState({ groupIds: [] as string[], includeIds: [] as string[], excludeIds: [] as string[], sessionId: '', templateId: '', subject: '', body: '', stamp: undefined as string | undefined });
   const [sending, setSending] = useState(false); const [confirming, setConfirming] = useState(false);
   /** 生成的兩段式：先拿 willSend（不呼叫 API），使用者看過才真的產。 */
   const [genPreview, setGenPreview] = useState<{ willSend: string; redactedNames: number; model: string }>();
@@ -217,7 +217,7 @@ export default function DocumentsPage() {
     return session ? `場次 ${sessionDateText(session.startsAt)} ${sessionTimeText(session.startsAt)}` : '';
   }, [sessions, bulk.sessionId]);
   const sessionIncludes = useMemo(
-    () => (bulk.sessionId ? sessionAttendeeIds(contacts, bulk.sessionId).map((contactId) => ({ contactId, via: sessionVia })) : []),
+    () => (bulk.sessionId ? sessionRegistrants(contacts, bulk.sessionId).map((item) => ({ ...item, via: sessionVia })) : []),
     [contacts, bulk.sessionId, sessionVia],
   );
   const { recipients, skipped } = useMemo(
@@ -226,14 +226,42 @@ export default function DocumentsPage() {
   );
   // 主旨與內文都要看：主旨裡漏一個 {{月份}} 同樣是寄給所有人。
   const residual = useMemo(() => residualVariables(bulk.subject, bulk.body), [bulk.subject, bulk.body]);
+  /** 範本帶入過場次資料時，記的是「哪一場、什麼時間、哪個連結」。 */
+  const bulkStamp = (sessionId: string) => JSON.stringify([sessionId, sessionStamp(sessions, [sessionId])]);
+  const bulkStale = bulk.stamp !== undefined && bulk.stamp !== bulkStamp(bulk.sessionId);
+  const loadBulkTemplate = (templateId: string) => {
+    const template = templates.find((item) => item.id === templateId);
+    setConfirming(false);
+    // 非個人變數在載入範本時就帶入——月度宣傳信整封都靠 {{月份}}{{場次清單}}{{報名連結}}，
+    // 不帶就會把大括號原樣寄給所有人。個人變數不帶（群發沒有單一對象），留著讓下面的守門擋。
+    // 選定場次時，該場的「場次／時段／Meet連結」對這批收件人是**同一個值**，群發語境完全合法；
+    // buildBulkContext 當年沒有場次語境所以沒提供，這裡在呼叫端補上，不動那個函式本體。
+    // 沒選場次時三個變數留白 → applyTemplate 把 {{...}} 原樣留著 → 殘留變數守門擋下寄出，那是對的。
+    const bulkSession = sessions.find((item) => item.id === bulk.sessionId);
+    const context = {
+      ...buildBulkContext(sessions, `${location.origin}${import.meta.env.BASE_URL}`),
+      ...(bulkSession ? {
+        場次: bulkSession.title,
+        時段: `${sessionDateText(bulkSession.startsAt)} ${sessionTimeText(bulkSession.startsAt)}–${sessionTimeText(bulkSession.endsAt)}`,
+        Meet連結: bulkSession.meetUrl ?? '',
+      } : {}),
+    };
+    setBulk({
+      ...bulk, templateId,
+      subject: template ? applyTemplate(template.subject, context).text : bulk.subject,
+      body: template ? applyTemplate(template.body, context).text : bulk.body,
+      stamp: template && SESSION_VARIABLES.test(`${template.subject}\n${template.body}`) ? bulkStamp(bulk.sessionId) : undefined,
+    });
+  };
   const sendBulk = async () => {
+    if (bulkStale) return;
     setSending(true);
     try {
-      const result = await invokeBulkEmail({ contactIds: recipients.map((item) => item.contactId), subject: bulk.subject, body: bulk.body });
+      const result = await invokeBulkEmail({ recipients: recipients.map(({ contactId, registrationId, email }) => ({ contactId, registrationId, email })), subject: bulk.subject, body: bulk.body });
       await reload();
       setConfirming(false);
       // 測試信沒有真的寄給這些人，名單與內容留著，之後正式寄不必重選。
-      if (!result.sandbox) setBulk({ groupIds: [], includeIds: [], excludeIds: [], sessionId: '', templateId: '', subject: '', body: '' });
+      if (!result.sandbox) setBulk({ groupIds: [], includeIds: [], excludeIds: [], sessionId: '', templateId: '', subject: '', body: '', stamp: undefined });
       setError(undefined);
       // 0 封不是成功。名單空掉（例如類群裡一個人也沒有）時，「全部成功」會讓人以為通知過了。
       if (!result.sent) setError(`一封也沒有寄出——最終名單上沒有任何收得到信的人${result.failed.length ? `，${result.failed.length} 封失敗` : ''}。`);
@@ -318,29 +346,7 @@ export default function DocumentsPage() {
           <option value="">選擇…</option>
           {contacts.filter((contact) => contact.primaryEmail).map((contact) => <option key={contact.id} value={contact.id}>{contact.displayName}（{contact.primaryEmail}）</option>)}
         </Select>
-        <Select label="範本" value={bulk.templateId} onChange={(e) => {
-          const template = templates.find((item) => item.id === e.target.value);
-          setConfirming(false);
-          // 非個人變數在載入範本時就帶入——月度宣傳信整封都靠 {{月份}}{{場次清單}}{{報名連結}}，
-          // 不帶就會把大括號原樣寄給所有人。個人變數不帶（群發沒有單一對象），留著讓下面的守門擋。
-          // 選定場次時，該場的「場次／時段／Meet連結」對這批收件人是**同一個值**，群發語境完全合法；
-          // buildBulkContext 當年沒有場次語境所以沒提供，這裡在呼叫端補上，不動那個函式本體。
-          // 沒選場次時三個變數留白 → applyTemplate 把 {{...}} 原樣留著 → 殘留變數守門擋下寄出，那是對的。
-          const bulkSession = sessions.find((item) => item.id === bulk.sessionId);
-          const context = {
-            ...buildBulkContext(sessions, `${location.origin}${import.meta.env.BASE_URL}`),
-            ...(bulkSession ? {
-              場次: bulkSession.title,
-              時段: `${sessionDateText(bulkSession.startsAt)} ${sessionTimeText(bulkSession.startsAt)}–${sessionTimeText(bulkSession.endsAt)}`,
-              Meet連結: bulkSession.meetUrl ?? '',
-            } : {}),
-          };
-          setBulk({
-            ...bulk, templateId: e.target.value,
-            subject: template ? applyTemplate(template.subject, context).text : bulk.subject,
-            body: template ? applyTemplate(template.body, context).text : bulk.body,
-          });
-        }}>
+        <Select label="範本" value={bulk.templateId} onChange={(e) => loadBulkTemplate(e.target.value)}>
           <option value="">不套範本，自己寫</option>
           {templateGroups.map((group) => <optgroup key={group.label} label={group.label}>
             {group.items.map((template) => <option key={template.id} value={template.id}>{template.name}{template.reviewStatus === 'draft' ? '（待審閱）' : ''}</option>)}
@@ -355,25 +361,29 @@ export default function DocumentsPage() {
         {'{{姓名}}'} 這類在群發沒有單一對象可代入，請自己改寫成人人都讀得通的說法。
       </OpsNotice>
       {residual.length ? <OpsNotice tone="warning">
-        內容裡還有沒帶入的變數：<b>{residual.map((name) => `{{${name}}}`).join('、')}</b>。
-        群發一次就寄給所有人，沒有逐封補的機會，所以寄出鈕會停用到這些大括號被處理掉為止。
+        內容裡還有沒填的地方：<b>{residual.join('、')}</b>。
+        群發一次就寄給所有人，沒有逐封補的機會，所以寄出鈕會停用到這些空格被處理掉為止。
       </OpsNotice> : null}
       <div className="ops-panel-header" style={{ marginTop: '.8rem' }}><div><h2>最終名單（{recipients.length} 人）</h2><p>去重後的實際收件人。點 ✕ 可把某人從這次群發排除。</p></div></div>
       {recipients.length ? <div className="ops-chip-row">{recipients.map((recipient) => <span className="ops-member-chip" key={recipient.contactId}>
-        {recipient.displayName}<span className="ops-cell-legacy">{recipient.via}</span>
+        {recipient.displayName}（{recipient.email}）<span className="ops-cell-legacy">{recipient.via}</span>
         <button type="button" title="這次不寄給他" onClick={() => { setConfirming(false); setBulk({ ...bulk, excludeIds: [...bulk.excludeIds, recipient.contactId] }); }}>✕</button>
       </span>)}</div> : <EmptyPanel title="還沒有收件人" description="先勾選類群，或加選特定人。" />}
       {skipped.length ? <OpsNotice tone="warning">
         以下 {skipped.length} 位在名單內但**寄不到**，不會列入寄出數：{skipped.map((item) => `${item.displayName}（${item.reason}）`).join('、')}
       </OpsNotice> : null}
       {bulk.excludeIds.length ? <p className="ops-cell-muted">已排除 {bulk.excludeIds.length} 人。<button type="button" className="ops-link-button" onClick={() => setBulk({ ...bulk, excludeIds: [] })}>復原排除</button></p> : null}
+      {bulkStale ? <OpsNotice tone="warning">
+        範本載入之後，場次或它的時間、連結改過了，內文可能還是舊場次的。重新載入範本才能寄（會蓋掉你改過的內容）。
+        <button type="button" className="ops-link-button" onClick={() => loadBulkTemplate(bulk.templateId)}>重新載入範本</button>
+      </OpsNotice> : null}
       <div className="ops-button-row">
         {confirming
           ? <>
-            <WarmButton disabled={sending} onClick={() => void sendBulk()}>{sending ? '寄送中…' : `確認寄給這 ${recipients.length} 人`}</WarmButton>
+            <WarmButton disabled={sending || bulkStale} onClick={() => void sendBulk()}>{sending ? '寄送中…' : `確認寄給這 ${recipients.length} 人`}</WarmButton>
             <WarmButton variant="secondary" onClick={() => setConfirming(false)}>取消</WarmButton>
           </>
-          : <WarmButton disabled={!recipients.length || !bulk.subject.trim() || !bulk.body.trim() || residual.length > 0} onClick={() => setConfirming(true)}>預覽名單並寄出</WarmButton>}
+          : <WarmButton disabled={!recipients.length || !bulk.subject.trim() || !bulk.body.trim() || residual.length > 0 || bulkStale} onClick={() => setConfirming(true)}>預覽名單並寄出</WarmButton>}
       </div>
     </article>
 

@@ -174,16 +174,24 @@ export function applyTemplate(text: string, context: Partial<ComposeContext>): {
   return { text: filled, missing: [...new Set(missing)] };
 }
 
-/**
- * 還有沒有沒帶進去的變數？群發只有這一次機會——一按下去就同時寄給所有人，
- * 沒有「寄出前逐封補」那一步，所以殘留的 {{...}} 必須擋在寄出之前。
- */
-export function residualVariables(...texts: string[]): string[] {
-  const found = texts.flatMap((text) => [...text.matchAll(/\{\{([^}]+)\}\}/g)].map((match) => match[1].trim()));
-  return [...new Set(found)];
+// 「還沒填的空格」與「同一個信箱」的判斷和寄信函式共用同一份。
+export { residualVariables, sameAddress } from '../../../supabase/functions/_shared/letterChecks.ts';
+
+/** 範本用到這幾個變數時，信稿內容就綁定了某個場次。 */
+export const SESSION_VARIABLES = /\{\{\s*(場次|時段|Meet連結)\s*\}\}/;
+
+/** 載入範本當下的場次與時段。之後任何一項不同，信稿裡的時間或連結就可能是舊的。 */
+export function sessionStamp(sessions: SessionSlot[], sessionIds: string[], finalSlotAt?: string): string {
+  return JSON.stringify([finalSlotAt ?? '', ...sessionIds.map((id) => {
+    const session = sessions.find((item) => item.id === id);
+    return session ? [id, session.title, session.startsAt, session.endsAt, session.meetUrl ?? ''] : [id];
+  })]);
 }
 
-export interface BulkRecipient { contactId: string; displayName: string; email: string; via: string }
+export interface BulkRecipient { contactId: string; displayName: string; email: string; via: string; registrationId?: string }
+
+/** 依場次選出的收件人：帶著那一筆報名與報名留的信箱。 */
+export interface SessionInclude { contactId: string; via: string; registrationId?: string; email?: string }
 
 /**
  * 「已退回／中途放棄／已取消」的報名不算這場還有效的人。拼法在這個專案裡兩種同時存在
@@ -193,19 +201,16 @@ export interface BulkRecipient { contactId: string; displayName: string; email: 
 const NON_ATTENDING_STATUS = new Set(['rejected', 'withdrawn', 'cancelled', 'canceled']);
 
 /**
- * 某場次目前仍算數的報名者，對應到的聯絡人 id（去重）。
- * 只看「這人在這場有沒有一筆還算數的報名」，不管他是否同時報了別場——
- * 選單一場次時，報兩場的人只該算一次。
+ * 某場次目前仍算數的報名。回傳每一筆（不是每個人一筆）：行前信要寄到報名留的信箱，
+ * 人物主檔的信箱可能是舊的。同一信箱的去重在 resolveBulkRecipients 做。
  */
-export function sessionAttendeeIds(
-  contacts: { id: string; registrations: { sessionIds: string[]; status: string }[] }[],
+export function sessionRegistrants(
+  contacts: { id: string; registrations: { id: string; email: string; sessionIds: string[]; status: string }[] }[],
   sessionId: string,
-): string[] {
-  return contacts
-    .filter((contact) => contact.registrations.some(
-      (reg) => reg.sessionIds.includes(sessionId) && !NON_ATTENDING_STATUS.has(reg.status.toLowerCase()),
-    ))
-    .map((contact) => contact.id);
+): { contactId: string; registrationId: string; email: string }[] {
+  return contacts.flatMap((contact) => contact.registrations
+    .filter((reg) => reg.sessionIds.includes(sessionId) && !NON_ATTENDING_STATUS.has(reg.status.toLowerCase()))
+    .map((reg) => ({ contactId: contact.id, registrationId: reg.id, email: reg.email })));
 }
 
 /**
@@ -219,20 +224,22 @@ export function resolveBulkRecipients(
   selection: {
     groupIds: string[]; includeIds: string[]; excludeIds: string[];
     /** 依場次選出的收件人，來源標籤已由呼叫端算好（例如「場次 8/16 14:00」）。 */
-    sessionIncludes?: { contactId: string; via: string }[];
+    sessionIncludes?: SessionInclude[];
   },
 ): { recipients: BulkRecipient[]; skipped: { displayName: string; reason: string }[] } {
   const byId = new Map(contacts.map((contact) => [contact.id, contact]));
   const excluded = new Set(selection.excludeIds);
   const via = new Map<string, string>();
+  // 場次先放：寄的是那一場的信，來源標籤與信箱都要跟著那筆報名。
+  for (const item of selection.sessionIncludes ?? []) if (!via.has(item.contactId)) via.set(item.contactId, item.via);
   for (const group of groups) {
     if (!selection.groupIds.includes(group.id)) continue;
     for (const member of group.members) if (!via.has(member.contactId)) via.set(member.contactId, group.name);
   }
-  for (const item of selection.sessionIncludes ?? []) if (!via.has(item.contactId)) via.set(item.contactId, item.via);
   for (const id of selection.includeIds) if (!via.has(id)) via.set(id, '個別加選');
 
   const recipients: BulkRecipient[] = []; const skipped: { displayName: string; reason: string }[] = [];
+  const addresses = new Set<string>();
   for (const [contactId, source] of via) {
     if (excluded.has(contactId)) continue;
     const contact = byId.get(contactId);
@@ -240,8 +247,18 @@ export function resolveBulkRecipients(
     // 本人表示不收群發。列出來而不是靜靜消失——名單少一個人要看得見理由，
     // 而且這個理由不會因為報名狀態變動而失效，它記在人身上。
     if (contact.noBulkEmail) { skipped.push({ displayName: contact.displayName, reason: '不接收群發' }); continue; }
-    if (!contact.primaryEmail) { skipped.push({ displayName: contact.displayName, reason: '沒有信箱' }); continue; }
-    recipients.push({ contactId, displayName: contact.displayName, email: contact.primaryEmail, via: source });
+    const fromSession = (selection.sessionIncludes ?? []).filter((item) => item.contactId === contactId && item.registrationId);
+    const targets = fromSession.length
+      ? fromSession.map((item) => ({ email: (item.email ?? '').trim(), registrationId: item.registrationId }))
+      : [{ email: (contact.primaryEmail ?? '').trim(), registrationId: undefined }];
+    if (!targets.some((target) => target.email)) { skipped.push({ displayName: contact.displayName, reason: '沒有信箱' }); continue; }
+    for (const target of targets) {
+      // 同一個信箱只寄一封。
+      const key = target.email.toLowerCase();
+      if (!key || addresses.has(key)) continue;
+      addresses.add(key);
+      recipients.push({ contactId, displayName: contact.displayName, email: target.email, via: source, ...(target.registrationId ? { registrationId: target.registrationId } : {}) });
+    }
   }
   recipients.sort((a, b) => a.displayName.localeCompare(b.displayName, 'zh-Hant'));
   return { recipients, skipped };

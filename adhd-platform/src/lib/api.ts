@@ -663,9 +663,9 @@ async function invokeFunction<T>(name: string, body: Record<string, unknown>): P
  * 寄信專用。開關開著、函式卻沒回報「這是測試信」，代表線上還是不認得開關的舊函式，
  * 信已經寄給真正的收件人——這時絕不能顯示成功，要讓人立刻停手。
  */
-async function invokeMailFunction<T extends { sandbox?: boolean }>(name: string, body: Record<string, unknown>): Promise<T> {
+async function invokeMailFunction<T extends { sandbox?: boolean }>(name: string, body: Record<string, unknown>, mailed: (result: T) => boolean = () => true): Promise<T> {
   const result = await invokeFunction<T>(name, body);
-  if (!result.sandbox) {
+  if (!result.sandbox && mailed(result)) {
     const { data } = await db().from('app_settings').select('*').maybeSingle();
     if ((data as { mail_sandbox?: boolean } | null)?.mail_sandbox) {
       throw new ApiError('注意：寄信測試開著，但這封信已經寄給真正的收件人。寄信程式還沒更新，請先不要再寄。', 'QUERY');
@@ -682,7 +682,9 @@ export async function invokeSendEmail(input: {
   cc?: string[];
   bcc?: string[];
   threadId?: string;
-  /** 信末是否附「確認出席／請假改期」按鈕；婉拒信一類請關掉。預設附上。 */
+  /** 畫面上顯示的收件信箱；和這筆報名現在的信箱不同時函式會拒寄。 */
+  expectedTo: string;
+  /** 信末是否附「確認出席／請假改期」按鈕；只有明確傳 true 才附。 */
   attachConfirmButtons?: boolean;
   /** 催覆信：寄出後狀態轉「已催覆」而非「等待回覆」。 */
   isFollowUp?: boolean;
@@ -692,7 +694,8 @@ export async function invokeSendEmail(input: {
 
 /** 群發：同一封信寄給多個聯絡人，各自建立信件串。不附出席確認按鈕、不動報名狀態。 */
 export async function invokeBulkEmail(input: {
-  contactIds: string[];
+  /** 確認畫面上列出的名單；有 registrationId 的寄到那筆報名的信箱。 */
+  recipients: { contactId: string; registrationId?: string; email: string }[];
   subject: string;
   body: string;
   cc?: string[];
@@ -720,6 +723,11 @@ export async function invokeGenerateDocument(input: {
 /** 為場次建立/更新 Google Calendar 事件與 Meet 連結。 */
 export async function invokeCalendarUpsert(sessionId: string): Promise<{ ok: boolean; meetUrl?: string }> {
   return invokeFunction('calendar-upsert', { sessionId });
+}
+
+/** 邀請團隊成員。只有新帳號才會寄邀請信（invited），既有帳號只改角色、不需要舊函式偵測。 */
+export async function invokeTeamInvite(input: { projectId: string; email: string; role: string }): Promise<{ ok: boolean; invited?: boolean; userId?: string; sandbox?: boolean }> {
+  return invokeMailFunction<{ ok: boolean; invited?: boolean; userId?: string; sandbox?: boolean }>('team-invite', input, (result) => Boolean(result.invited));
 }
 
 /** 寄送講師時段邀請（Gmail Edge Function）。 */

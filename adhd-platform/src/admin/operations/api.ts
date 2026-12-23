@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { invokeTeamInvite } from '@/lib/api';
 import type {
   ActivityRecord,
   AuditRecord,
@@ -554,6 +555,14 @@ export async function createCaseFromRegistration(id: string, serviceType: 'singl
 export async function listInbox(): Promise<OperationalThread[]> {
   const { data, error } = await db().from('email_threads').select('*, email_messages(*, email_attachments(*))').order('last_message_at', { ascending: false, nullsFirst: false });
   assert(error, '讀取整合收件匣失敗');
+  // 收件者欄要顯示回信真正會寄到的地方（報名的 email），不是對方這次用哪個信箱寫來。
+  const registrationIds = [...new Set((data ?? []).flatMap((row: Row) => row.registration_id ? [row.registration_id as string] : []))];
+  const emails = new Map<string, string>();
+  for (let start = 0; start < registrationIds.length; start += 100) {
+    const result = await db().from('registrations').select('id,email').in('id', registrationIds.slice(start, start + 100));
+    assert(result.error, '讀取收件信箱失敗');
+    for (const row of (result.data ?? []) as Row[]) emails.set(row.id, row.email);
+  }
   return (data ?? []).map((row: Row) => ({
     id: row.id,
     registrationId: row.registration_id ?? undefined,
@@ -561,6 +570,7 @@ export async function listInbox(): Promise<OperationalThread[]> {
     gmailThreadId: row.gmail_thread_id ?? undefined,
     subject: row.subject,
     counterpartEmail: row.counterpart_email,
+    recipientEmail: emails.get(row.registration_id),
     hasUnread: row.has_unread,
     needsReply: row.needs_reply,
     status: row.status,
@@ -793,9 +803,7 @@ export async function listTeamMembers(): Promise<TeamMemberRecord[]> {
 }
 
 export async function inviteTeamMember(projectId: string, email: string, role: TeamMemberRecord['role']) {
-  const { data, error } = await db().functions.invoke('team-invite', { body: { projectId, email: email.trim().toLowerCase(), role } });
-  await assertFunction(error, '邀請團隊成員失敗');
-  return data as { ok: boolean; invited: boolean; userId: string };
+  return invokeTeamInvite({ projectId, email: email.trim().toLowerCase(), role });
 }
 
 export async function listAuditRecords(): Promise<AuditRecord[]> {

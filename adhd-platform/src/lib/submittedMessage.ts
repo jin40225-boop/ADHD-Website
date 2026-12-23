@@ -13,10 +13,10 @@ export interface SubmittedMessage {
 const MESSAGES: Record<string, SubmittedMessage> = {
   'peer-group': {
     title: '報名完成！',
-    lines: ['不用等審核，時間到直接上線就可以。', '會議連結會在聚會前寄到你的信箱。'],
+    lines: ['不用等審核，時間到直接上線就可以。', '會議連結會在聚會前寄到你的信箱。', '前一天還沒收到連結，請來信。'],
   },
   parent: {
-    title: '已經幫你保留這個時段',
+    title: '已經幫你保留所選的時段',
     lines: ['我們確認後會寄信給你，收到確認信才算預約成功。'],
   },
   navigator: {

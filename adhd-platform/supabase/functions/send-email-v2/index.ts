@@ -2,7 +2,7 @@
  * 寄信（Gmail API）＋信件狀態機寫入端（計畫第五、七節）。
  *
  * 兩種模式：
- *   1. 單一報名（registrationId）——建/接信件串、寄出、信末自動附「確認出席／請假改期」按鈕、
+ *   1. 單一報名（registrationId）——建/接信件串、寄出、呼叫端要求時信末附「確認出席／請假改期」按鈕、
  *      勾起「已寄信提醒」、狀態轉「已寄出・等待回覆」並依設定算出催覆期限。
  *   2. 群發（contactIds）——同一封信寄給多個聯絡人，各自建立以聯絡人為主的信件串。
  *      群發是宣傳/通知性質，不附出席確認按鈕，也不動任何報名的狀態。
@@ -15,6 +15,7 @@
  */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { applySandbox, decideSandbox, readMailSettings, SANDBOX_SAMPLE_LIMIT } from '../_shared/mailGuard.ts';
+import { residualVariables, sameAddress } from '../_shared/letterChecks.ts';
 
 const corsHeaders = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 function jsonResponse(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }); }
@@ -87,8 +88,14 @@ Deno.serve(async (req) => {
     const body = String(input.body ?? '');
     const cc = cleanAddresses(input.cc); const bcc = cleanAddresses(input.bcc);
     if (!subject || !body.trim()) return jsonResponse({ error: 'subject、body 必填' }, 400);
+    const blanks = residualVariables(subject, body);
+    if (blanks.length) return jsonResponse({ error: `信裡還有沒填的地方：${blanks.join('、')}。這封信沒有寄出，請填好再寄。`, code: 'MAIL_UNFILLED' }, 409);
 
-    const contactIds: string[] = Array.isArray(input.contactIds) ? input.contactIds.map(String) : [];
+    // 新版畫面送 recipients（含確認名單上列出的信箱）；舊分頁只送 contactIds。
+    const listed: { contactId: string; registrationId?: string; email: string }[] | undefined = Array.isArray(input.recipients)
+      ? input.recipients.map((item: { contactId?: unknown; registrationId?: unknown; email?: unknown }) => ({ contactId: String(item?.contactId ?? ''), registrationId: item?.registrationId ? String(item.registrationId) : undefined, email: String(item?.email ?? '') }))
+      : undefined;
+    const contactIds: string[] = listed ? [...new Set(listed.map((item) => item.contactId))] : Array.isArray(input.contactIds) ? input.contactIds.map(String) : [];
     const registrationId = String(input.registrationId ?? '');
     if (!registrationId && !contactIds.length) return jsonResponse({ error: '需要 registrationId 或 contactIds' }, 400);
 
@@ -97,8 +104,27 @@ Deno.serve(async (req) => {
       // 先授權再跟 Google 換 token：未授權的呼叫不該觸發任何對外請求，
       // 而且 Google 暫時異常時應該回 403 而不是被蓋成 500。
       const caller = await requireAnyAdmin(req, admin); if (!caller) return jsonResponse({ error: 'FORBIDDEN' }, 403); actorId = caller.userId;
-      const { data: contacts } = await admin.from('contacts').select('id, display_name, primary_email').in('id', contactIds);
-      const targets = (contacts ?? []).filter((contact) => contact.primary_email);
+      const { data: contacts } = await admin.from('contacts').select('id, display_name, primary_email, no_bulk_email').in('id', contactIds);
+      let targets: { id: string; email: string }[] = (contacts ?? []).filter((contact) => contact.primary_email).map((contact) => ({ id: contact.id, email: contact.primary_email }));
+      if (listed) {
+        // 有 registrationId 的寄到那筆報名的信箱。名單上任何一格對不起來就整批不寄：
+        // 確認畫面列的信箱必須就是實際寄出的信箱。
+        const registrationIds = listed.flatMap((item) => item.registrationId ? [item.registrationId] : []);
+        const { data: registrations } = registrationIds.length
+          ? await admin.from('registrations').select('id, contact_id, email').in('id', registrationIds)
+          : { data: [] };
+        const seen = new Set<string>(); targets = [];
+        for (const item of listed) {
+          const contact = (contacts ?? []).find((row) => row.id === item.contactId);
+          const actual = String((item.registrationId
+            ? (registrations ?? []).find((row) => row.id === item.registrationId && row.contact_id === item.contactId)?.email
+            : contact?.primary_email) ?? '').trim();
+          if (!contact || contact.no_bulk_email || !sameAddress(actual, item.email)) {
+            return jsonResponse({ error: '名單上有人的信箱或「不接收群發」設定和系統現在的資料不一樣，整批都沒有寄出。請重新整理頁面，再確認一次名單。', code: 'MAIL_RECIPIENTS_CHANGED' }, 409);
+          }
+          if (!seen.has(actual.toLowerCase())) { seen.add(actual.toLowerCase()); targets.push({ id: contact.id, email: actual }); }
+        }
+      }
       if (!targets.length) return jsonResponse({ error: '選取的對象都沒有信箱，沒有寄出任何一封。' }, 400);
       const gate = decideSandbox(await readMailSettings(admin), req.headers.get('Origin'), Deno.env.get('PUBLIC_SITE_URL'));
       if (!gate.ok) return jsonResponse({ error: gate.message, code: gate.code }, 409);
@@ -109,7 +135,7 @@ Deno.serve(async (req) => {
         let count = 0; const errors: { contactId: string; reason: string }[] = [];
         for (const contact of targets.slice(0, SANDBOX_SAMPLE_LIMIT)) {
           try {
-            const mail = applySandbox({ to: contact.primary_email, cc, bcc, subject, body }, gate.recipient);
+            const mail = applySandbox({ to: contact.email, cc, bcc, subject, body }, gate.recipient);
             await sendViaGmail(accessToken, mail.to, mail.cc, mail.bcc, mail.subject, mail.body);
             count += 1;
           } catch (err) {
@@ -123,12 +149,12 @@ Deno.serve(async (req) => {
       const sent: string[] = []; const failed: { contactId: string; reason: string }[] = [];
       for (const contact of targets) {
         try {
-          const gmail = await sendViaGmail(accessToken, contact.primary_email, cc, bcc, subject, body);
+          const gmail = await sendViaGmail(accessToken, contact.email, cc, bcc, subject, body);
           const { data: thread } = await admin.from('email_threads')
-            .insert({ contact_id: contact.id, gmail_thread_id: gmail.threadId ?? null, subject, counterpart_email: contact.primary_email, last_message_at: new Date().toISOString(), last_outbound_at: new Date().toISOString(), mail_state: 'waiting_reply', needs_reply: false, status: 'waiting' })
+            .insert({ contact_id: contact.id, gmail_thread_id: gmail.threadId ?? null, subject, counterpart_email: contact.email, last_message_at: new Date().toISOString(), last_outbound_at: new Date().toISOString(), mail_state: 'waiting_reply', needs_reply: false, status: 'waiting' })
             .select('id').single();
           if (thread) {
-            await admin.from('email_messages').upsert({ thread_id: thread.id, direction: 'outbound', from_email: 'me', to_email: contact.primary_email, cc_email: cc, bcc_email: bcc, subject, body, snippet: body.slice(0, 240), gmail_message_id: gmail.id ?? null, label_ids: gmail.labelIds ?? ['SENT'], delivery_status: 'sent', is_read: true, sent_at: new Date().toISOString() }, { onConflict: 'gmail_message_id' });
+            await admin.from('email_messages').upsert({ thread_id: thread.id, direction: 'outbound', from_email: 'me', to_email: contact.email, cc_email: cc, bcc_email: bcc, subject, body, snippet: body.slice(0, 240), gmail_message_id: gmail.id ?? null, label_ids: gmail.labelIds ?? ['SENT'], delivery_status: 'sent', is_read: true, sent_at: new Date().toISOString() }, { onConflict: 'gmail_message_id' });
           }
           sent.push(contact.id);
         } catch (err) {
@@ -143,13 +169,17 @@ Deno.serve(async (req) => {
     const { data: registration } = await admin.from('registrations').select('id,project_id,email,contact_id,thread_id,session_ids').eq('id', registrationId).maybeSingle();
     if (!registration) return jsonResponse({ error: '找不到報名紀錄' }, 404);
     const caller = await requireProjectAdmin(req, admin, registration.project_id); if (!caller) return jsonResponse({ error: 'FORBIDDEN' }, 403); actorId = caller.userId;
+    // 畫面上看到的收件人和實際會寄到的不同（別處改過信箱、分頁放太久）就不寄。舊分頁沒帶這欄，照舊寄出。
+    if (input.expectedTo !== undefined && !sameAddress(input.expectedTo, registration.email)) {
+      return jsonResponse({ error: '畫面上的收件信箱和這筆報名現在的信箱不一樣，這封信沒有寄出。請重新整理頁面，確認收件人後再寄。', code: 'MAIL_RECIPIENT_CHANGED' }, 409);
+    }
     const gate = decideSandbox(await readMailSettings(admin), req.headers.get('Origin'), Deno.env.get('PUBLIC_SITE_URL'));
     if (!gate.ok) return jsonResponse({ error: gate.message, code: gate.code }, 409);
     if (gate.sandbox) sandboxAudit = { purpose: 'registration_reply', targetType: 'registration', targetId: registration.id, forced: gate.forced };
     const accessToken = await getGoogleAccessToken();
 
-    // 信末的確認按鈕（裁決 12）。預設附上；婉拒信一類不需要時由後台取消勾選。
-    const attachConfirmButtons = input.attachConfirmButtons !== false;
+    // 信末的確認按鈕（裁決 12）。呼叫端明確要才附：沒講清楚時少附看得出來，多附寄出去才發現。
+    const attachConfirmButtons = input.attachConfirmButtons === true;
 
     // 沙盒到此為止：確認連結、信件串、報名欄位、草稿一律不碰。
     if (gate.sandbox) {

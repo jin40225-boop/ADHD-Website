@@ -45,6 +45,10 @@ Supabase 連線值只能放在 Actions Secrets 或未納版控的本機 `.env`�
 禁止把 service-role key、OAuth client secret、Gmail token 或個資備份放入 repository。缺少公開 Supabase 設定時，網站會保留離線／本地資料 fallback，不得在前端程式碼硬編秘密。
 ## Supabase 發布
 
+**`db push` 只能在第一期的工作夾執行**（`D:\Dev\adhd-phase1\adhd-platform`）。執行前看 `npx supabase migration list --linked`，待套清單**只能有 `20261223000051` 與 `20261223000053`**；多出任何一支就停下來，不要套。
+
+之後要套 047–050 時，它們的時間戳比已套的 051、053 早，`db push` 可能拒絕，需要加 `--include-all`。加之前同樣先看待套清單。
+
 GitHub Pages workflow 只發布前端，不會套用 PostgreSQL migrations 或部署 Edge Functions。請從乾淨 checkout 執行，並先確認工作目錄沒有被 `.gitignore` 排除的個資 migration／匯入檔。
 
 ~~~bash
@@ -54,6 +58,7 @@ npx supabase db push
 npx supabase functions deploy send-email
 npx supabase functions deploy send-email-v2
 npx supabase functions deploy send-instructor-invite
+npx supabase functions deploy gmail-sync
 npx supabase functions deploy team-invite
 npx supabase functions deploy calendar-upsert
 npx supabase functions deploy mcp --no-verify-jwt
@@ -78,7 +83,7 @@ npx supabase functions deploy mcp --no-verify-jwt
 - 函式先上、欄位還沒有：**全部拒寄**。這是刻意的，讀不到設定時寧可不寄。
 - 網站先上、函式還是舊版：畫面顯示「寄信測試中」，**信卻寄給真正的收件人**。所以第 2 步沒有全部成功，不可推 `main`。
 
-**上線驗收**：打開開關，先寄一封，確認測試信箱收到主旨有〔測試〕的信、畫面顯示「測試信已寄到測試信箱」，才算可用。
+**上線驗收**：第一封只能寄給自己建的測試報名（收件信箱是自己的）——函式或開關萬一沒生效，信會寄到畫面上那個收件人。打開開關，先寄一封，確認測試信箱收到主旨有〔測試〕的信、畫面顯示「測試信已寄到測試信箱」，才算可用。
 
 開關在後台「設定・聯絡人 → 寄信測試」。開著時所有信只寄到測試信箱、不改報名與信件資料、不能邀請新成員；行事曆仍會建真的活動。localhost 與其他網域發出的寄信請求一律當測試處理；同一個 GitHub 帳號的其他 Pages 網站網域相同，會被當成正式站，不可拿來放預覽版。回復時先退回舊版函式，再執行 `supabase/rollbacks/20261223000051_mail_sandbox.rollback.sql`。
 

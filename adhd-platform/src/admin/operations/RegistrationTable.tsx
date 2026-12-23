@@ -72,6 +72,46 @@ export function toLocalInput(iso?: string) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** 選了新時段之後要不要跳確認：和現在的一樣就當沒改。 */
+export function pickSlot(current: string | undefined, next: string | null): string | null | undefined {
+  return toLocalInput(next ?? undefined) === toLocalInput(current) ? undefined : next;
+}
+
+/** 最終確定時段也是按「確定改」才寫入：行前信的時間跟著它走，手滑或捲動不可以默默改掉。 */
+export function FinalSlotConfirm({ current, next, busy, onConfirm, onCancel }: {
+  current?: string; next: string | null | undefined; busy?: boolean; onConfirm: (value: string | null) => void; onCancel: () => void;
+}) {
+  if (next === undefined) return null;
+  const label = (iso: string) => new Date(iso).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  return <div className="ops-move-confirm">
+    <span>{next === null ? `清掉最終確定時段 ${current ? label(current) : ''}？` : current ? `從 ${label(current)} 改到 ${label(next)}？` : `定在 ${label(next)}？`}</span>
+    <button type="button" className="ops-link-button" disabled={busy} onClick={() => onConfirm(next)}>確定改</button>
+    <button type="button" className="ops-link-button" onClick={onCancel}>不改</button>
+  </div>;
+}
+
+function FinalSlotCell({ row }: { row: RowContext }) {
+  const [next, setNext] = useState<string | null>();
+  const current = row.registration.finalSlotAt;
+  // 舊報名的 answers.finalSlot 是像「【五月場】5/23（六）11:00–12:00」的標籤，沒有年份，
+  // 轉成 timestamp 等於猜，所以原樣顯示；要落成正式時間就自己填右邊那格。
+  const legacy = textAnswer(row.registration, 'finalSlot');
+  return <span className="ops-inline-check">
+    <input
+      type="datetime-local"
+      className="ops-cell-datetime"
+      value={toLocalInput(next === undefined ? current : next ?? undefined)}
+      disabled={row.busy}
+      onChange={(e) => setNext(pickSlot(current, e.target.value ? new Date(e.target.value).toISOString() : null))}
+    />
+    <FinalSlotConfirm current={current} next={next} busy={row.busy}
+      onConfirm={(value) => { setNext(undefined); row.patch({ finalSlotAt: value }); }} onCancel={() => setNext(undefined)} />
+    {!current && legacy
+      ? <span className="ops-cell-legacy" title="Notion 匯入的歷史紀錄，原文無年份，未自動換算">歷史：{legacy}</span>
+      : null}
+  </span>;
+}
+
 export function MailStatusTag({ registration }: { registration: OperationalRegistration }) {
   const status = registration.mailStatus;
   if (!status) return <span className="ops-status ops-status--gray">未寄信</span>;
@@ -245,23 +285,7 @@ const monthColumn: RegistrationColumn = {
 const finalSlotColumn: RegistrationColumn = {
   key: 'finalSlot',
   header: '✅ 最終確定時段',
-  cell: (row) => {
-    // 舊報名的 answers.finalSlot 是像「【五月場】5/23（六）11:00–12:00」的標籤，沒有年份，
-    // 轉成 timestamp 等於猜，所以原樣顯示；要落成正式時間就自己填右邊那格。
-    const legacy = textAnswer(row.registration, 'finalSlot');
-    return <span className="ops-inline-check">
-      <input
-        type="datetime-local"
-        className="ops-cell-datetime"
-        value={toLocalInput(row.registration.finalSlotAt)}
-        disabled={row.busy}
-        onChange={(e) => row.patch({ finalSlotAt: e.target.value ? new Date(e.target.value).toISOString() : null })}
-      />
-      {!row.registration.finalSlotAt && legacy
-        ? <span className="ops-cell-legacy" title="Notion 匯入的歷史紀錄，原文無年份，未自動換算">歷史：{legacy}</span>
-        : null}
-    </span>;
-  },
+  cell: (row) => <FinalSlotCell row={row} />,
 };
 
 const ageColumn: RegistrationColumn = {

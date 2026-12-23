@@ -183,6 +183,8 @@ export interface OperationalThread {
   gmailThreadId?: string;
   subject: string;
   counterpartEmail: string;
+  /** 回信真正會寄到的信箱：這串綁定的那筆報名的 email。 */
+  recipientEmail?: string;
   hasUnread: boolean;
   needsReply: boolean;
   status: 'open' | 'waiting' | 'closed';

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Paperclip, RefreshCw, Save, Send } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { TextInput, Textarea, Select } from '@/components/ui/FormField/FormField';
 import { WarmButton } from '@/components/ui/WarmButton/WarmButton';
 import { adminListEmailTemplates, invokeSendEmail } from '@/lib/api';
 import { createEmailAttachmentUrl, deleteThreads, getGmailSyncState, listInbox, markThreadRead, markThreadsHandled, saveDraft } from '../operations/api';
-import { residualVariables } from '../operations/emailCompose';
+import { residualVariables, sameAddress } from '../operations/emailCompose';
 import { syncGmailUntilDone, syncSummary } from '../operations/gmailSync';
 import type { GmailSyncState, OperationalThread } from '../operations/types';
 import { EmptyPanel, InlineSpinner, OpsNotice, PageHeader, StatusPill } from '../operations/components';
@@ -38,12 +38,18 @@ export default function InboxPage() {
   const left = useRef(false);
   useEffect(() => () => { left.current = true; }, []);
   useEffect(() => { void reload(); }, [reload]);
+  // 網址帶來的指定對象只套用一次：信件清單每重載一次就再套用的話，寄完信會跳回網址那一串。
+  // 用 route.key 記「哪一次導覽套用過」，同一頁再點連結（即使參數一樣）仍然有效。
+  const route = useLocation();
+  const paramsApplied = useRef<string>();
   useEffect(() => {
+    if (loading || paramsApplied.current === route.key) return;
+    paramsApplied.current = route.key;
     const threadId = searchParams.get('thread');
     const registrationId = searchParams.get('registration');
     const requested = threads.find((item) => item.id === threadId || item.registrationId === registrationId);
     if (requested) setSelectedId(requested.id);
-  }, [searchParams, threads]);
+  }, [route.key, loading, searchParams, threads]);
   const selected = threads.find((thread) => thread.id === selectedId);
   useEffect(() => { if (selected?.hasUnread) void markThreadRead(selected.id).then(reload).catch(() => undefined); }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -110,11 +116,11 @@ export default function InboxPage() {
         </div> : null}
       </div>
       {confirmingDelete && selectedIds.length ? <OpsNotice tone="danger" role="alert">將永久刪除 {selectedIds.length} 個對話，連同其中所有信件內容與附件檔案，無法復原。Gmail 上的原信不受影響。</OpsNotice> : null}
-      <div className="ops-thread-list" style={{ padding: '.8rem' }}>{filtered.map((thread) => <div key={thread.id} className={`ops-thread-row ${thread.id === selected?.id ? 'ops-thread-row--active' : ''}`}><input type="checkbox" className="ops-thread-check" checked={selectedIds.includes(thread.id)} onChange={() => togglePicked(thread.id)} disabled={batchBusy} aria-label={`選取 ${thread.subject || '（無主旨）'}`} /><button type="button" onClick={() => setSelectedId(thread.id)} className={`ops-list-button ${thread.id === selected?.id ? 'ops-list-button--active' : ''}`}><div className="ops-list-row"><span><strong>{thread.subject || '（無主旨）'}</strong><small>{thread.counterpartEmail}</small></span>{thread.hasUnread ? <StatusPill tone="coral">新信</StatusPill> : null}</div><small>{thread.messages.at(-1)?.snippet || thread.messages.at(-1)?.body.slice(0, 70) || '尚無信件內容'}</small><div className="ops-list-meta">{thread.needsReply ? <StatusPill tone="yellow">待回覆</StatusPill> : null}{!thread.registrationId ? <StatusPill tone="red">未關聯</StatusPill> : null}<StatusPill>{thread.messages.length} 封</StatusPill></div></button></div>)}{!filtered.length ? <EmptyPanel title="這個檢視沒有信件" /> : null}</div></section><section className="ops-panel">{selected ? <ThreadDetail key={selected.id} thread={selected} onSent={async (sandbox) => { setNotice(sandbox ? '測試信已寄到測試信箱，報名狀態沒有改變' : '信件已寄出並保留在往來紀錄。'); await reload(); }} onHandled={async () => { setNotice('已標為已處理。對方再來新信時會自動重新亮起。'); await reload(); }} onError={setError} /> : <EmptyPanel title="請選擇一個對話" description="左側會列出已同步的收件與寄件對話。" />}</section></div>}
+      <div className="ops-thread-list" style={{ padding: '.8rem' }}>{filtered.map((thread) => <div key={thread.id} className={`ops-thread-row ${thread.id === selected?.id ? 'ops-thread-row--active' : ''}`}><input type="checkbox" className="ops-thread-check" checked={selectedIds.includes(thread.id)} onChange={() => togglePicked(thread.id)} disabled={batchBusy} aria-label={`選取 ${thread.subject || '（無主旨）'}`} /><button type="button" onClick={() => setSelectedId(thread.id)} className={`ops-list-button ${thread.id === selected?.id ? 'ops-list-button--active' : ''}`}><div className="ops-list-row"><span><strong>{thread.subject || '（無主旨）'}</strong><small>{thread.counterpartEmail}</small></span>{thread.hasUnread ? <StatusPill tone="coral">新信</StatusPill> : null}</div><small>{thread.messages.at(-1)?.snippet || thread.messages.at(-1)?.body.slice(0, 70) || '尚無信件內容'}</small><div className="ops-list-meta">{thread.needsReply ? <StatusPill tone="yellow">待回覆</StatusPill> : null}{!thread.registrationId ? <StatusPill tone="red">未關聯</StatusPill> : null}<StatusPill>{thread.messages.length} 封</StatusPill></div></button></div>)}{!filtered.length ? <EmptyPanel title="這個檢視沒有信件" /> : null}</div></section><section className="ops-panel">{selected ? <ThreadDetail key={selected.id} thread={selected} onSent={async (sandbox, to) => { setNotice(sandbox ? `測試信已寄到測試信箱（原本要寄給 ${to}），報名狀態沒有改變` : `已寄給 ${to}，並保留在往來紀錄。`); await reload(); }} onHandled={async () => { setNotice('已標為已處理。對方再來新信時會自動重新亮起。'); await reload(); }} onError={setError} /> : <EmptyPanel title="請選擇一個對話" description="左側會列出已同步的收件與寄件對話。" />}</section></div>}
   </div>;
 }
 
-function ThreadDetail({ thread, onSent, onHandled, onError }: { thread: OperationalThread; onSent: (sandbox?: boolean) => Promise<void>; onHandled: () => Promise<void>; onError: (message: string) => void }) {
+function ThreadDetail({ thread, onSent, onHandled, onError }: { thread: OperationalThread; onSent: (sandbox: boolean | undefined, to: string) => Promise<void>; onHandled: () => Promise<void>; onError: (message: string) => void }) {
   const [templates, setTemplates] = useState<{ id: string; name: string; subject: string; body: string }[]>([]);
   const [templateId, setTemplateId] = useState('');
   const [subject, setSubject] = useState(thread.subject || '');
@@ -124,6 +130,12 @@ function ThreadDetail({ thread, onSent, onHandled, onError }: { thread: Operatio
   const [draftId, setDraftId] = useState<string>();
   const [draftState, setDraftState] = useState('尚未儲存');
   const [sending, setSending] = useState(false);
+  /** 寄不出去的理由，顯示在寄出鈕旁邊（頁首的訊息捲到下面就看不到）。 */
+  const [sendError, setSendError] = useState<string>();
+  const gone = useRef(false);
+  useEffect(() => () => { gone.current = true; }, []);
+  const recipient = thread.recipientEmail ?? '';
+  const otherSender = Boolean(recipient) && !sameAddress(recipient, thread.counterpartEmail);
   const saveTimer = useRef<number>();
   useEffect(() => { void adminListEmailTemplates().then(setTemplates).catch(() => setTemplates([])); }, []);
   useEffect(() => { setSubject(thread.subject || ''); setBody(''); setCc(''); setBcc(''); setDraftId(undefined); setDraftState('尚未儲存'); }, [thread.id, thread.subject]);
@@ -131,28 +143,33 @@ function ThreadDetail({ thread, onSent, onHandled, onError }: { thread: Operatio
   async function persistDraft() {
     if (!thread.registrationId || (!subject.trim() && !body.trim())) return;
     setDraftState('儲存中…');
-    try { const id = await saveDraft({ id: draftId, registrationId: thread.registrationId, threadId: thread.id, toEmail: thread.counterpartEmail, cc: splitEmails(cc), bcc: splitEmails(bcc), subject, body }); setDraftId(id); setDraftState(`草稿已儲存 ${new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`); }
+    try { const id = await saveDraft({ id: draftId, registrationId: thread.registrationId, threadId: thread.id, toEmail: recipient || thread.counterpartEmail, cc: splitEmails(cc), bcc: splitEmails(bcc), subject, body }); setDraftId(id); setDraftState(`草稿已儲存 ${new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`); }
     catch (err) { setDraftState('草稿儲存失敗'); onError(err instanceof Error ? err.message : '草稿儲存失敗'); }
   }
   function scheduleDraft() { window.clearTimeout(saveTimer.current); saveTimer.current = window.setTimeout(() => void persistDraft(), 1200); }
   useEffect(() => () => window.clearTimeout(saveTimer.current), []);
   function applyTemplate(id: string) { setTemplateId(id); const template = templates.find((item) => item.id === id); if (template) { setSubject(template.subject); setBody(template.body); queueMicrotask(scheduleDraft); } }
   async function sendMessage() {
-    if (!thread.registrationId || !subject.trim() || !body.trim()) return;
+    if (!thread.registrationId || !recipient || !subject.trim() || !body.trim()) return;
     const residual = residualVariables(subject, body);
-    if (residual.length) { onError(`信裡還有沒換成真正內容的地方：${residual.map((name) => `{{${name}}}`).join('、')}。這封信沒有寄出，請先改掉。`); return; }
-    setSending(true); onError('');
+    if (residual.length) { setSendError(`信裡還有沒換成真正內容的地方：${residual.join('、')}。這封信沒有寄出，請先改掉。`); return; }
+    setSending(true); setSendError(undefined); onError('');
     try {
       await persistDraft();
-      const result = await invokeSendEmail({ registrationId: thread.registrationId, subject, body, cc: splitEmails(cc), bcc: splitEmails(bcc), threadId: thread.id, attachConfirmButtons: false });
+      const result = await invokeSendEmail({ registrationId: thread.registrationId, expectedTo: recipient, subject, body, cc: splitEmails(cc), bcc: splitEmails(bcc), threadId: thread.id, attachConfirmButtons: false });
       // 測試信沒有真的寄給對方：內容與草稿都留著，也不標成已寄出。
       if (!result.sandbox) { setBody(''); setCc(''); setBcc(''); setDraftState('已寄出'); }
-      await onSent(result.sandbox);
+      await onSent(result.sandbox, recipient);
     }
-    catch (err) { onError(err instanceof Error ? err.message : '寄信失敗'); }
+    catch (err) {
+      const message = err instanceof Error ? err.message : '寄信失敗';
+      // 寄送途中換到別串：按鈕旁的位置已經不在了，改在頁首講明是哪一封。
+      if (gone.current) onError(`寄給 ${recipient} 沒有成功：${message}`);
+      else setSendError(message);
+    }
     finally { setSending(false); }
   }
-  return <><div className="ops-detail-header"><div><h2>{thread.subject || '（無主旨）'}</h2><p>{thread.counterpartEmail}　·　{thread.messages.length} 封往來</p></div><div className="ops-detail-actions"><StatusPill tone={thread.needsReply ? 'yellow' : thread.status === 'closed' ? 'green' : 'blue'}>{thread.needsReply ? '待回覆' : thread.status === 'closed' ? '已處理' : '進行中'}</StatusPill>{thread.status === 'closed' ? null : <WarmButton size="sm" variant="secondary" onClick={async () => { try { await markThreadsHandled([thread.id]); await onHandled(); } catch (e) { onError(e instanceof Error ? e.message : '標記為已處理失敗'); } }}>標為已處理</WarmButton>}</div></div><div className="ops-message-list">{thread.messages.map((message) => <article className={`ops-message ops-message--${message.direction}`} key={message.id}><header><span><strong>{message.direction === 'inbound' ? message.from : `寄給 ${message.to}`}</strong><small>{message.subject}</small></span><small>{formatDate(message.sentAt)}</small></header><p>{message.body || message.snippet || '（沒有可顯示的純文字內容）'}</p>{message.attachments.map((attachment) => <button type="button" className="ops-attachment" key={attachment.id} disabled={!attachment.storagePath} onClick={async () => { if (!attachment.storagePath) return; const url = await createEmailAttachmentUrl(attachment.storagePath); window.open(url, `_blank`, `noopener,noreferrer`); }}><Paperclip size={13} aria-hidden="true" /> {attachment.filename} · {formatBytes(attachment.sizeBytes)}</button>)}</article>)}</div>{thread.registrationId ? <section className="ops-compose"><div className="ops-form-grid"><Select label="套用範本" name="compose-template" value={templateId} onChange={(e) => applyTemplate(e.target.value)} options={[{ value: '', label: '不使用範本' }, ...templates.map((template) => ({ value: template.id, label: template.name }))]} /><TextInput label="收件者" name="compose-to" value={thread.counterpartEmail} readOnly /><div className="ops-full"><TextInput label="主旨" name="compose-subject" value={subject} onChange={(e) => { setSubject(e.target.value); scheduleDraft(); }} /></div><TextInput label="副本 CC" name="compose-cc" value={cc} placeholder="多個地址以逗號分隔" onChange={(e) => { setCc(e.target.value); scheduleDraft(); }} /><TextInput label="密件 BCC" name="compose-bcc" value={bcc} onChange={(e) => { setBcc(e.target.value); scheduleDraft(); }} /><div className="ops-full"><Textarea label="信件內容" name="compose-body" rows={8} value={body} onChange={(e) => { setBody(e.target.value); scheduleDraft(); }} helpText="範本只會帶入初稿；寄出前可自由編輯，所有草稿修改會保留版本。" /></div></div><div className="ops-compose-actions"><span className="ops-draft-state">{draftState}</span><WarmButton size="sm" variant="secondary" icon={Save} onClick={() => void persistDraft()}>儲存草稿</WarmButton><WarmButton size="sm" icon={Send} onClick={() => void sendMessage()} disabled={sending || !subject.trim() || !body.trim()}>{sending ? '寄送中…' : '寄出回覆'}</WarmButton></div></section> : <OpsNotice tone="warning">這封信尚未關聯報名資料。完成 Gmail 同步配對或從人員主檔連結後即可回覆。</OpsNotice>}</>;
+  return <><div className="ops-detail-header"><div><h2>{thread.subject || '（無主旨）'}</h2><p>{thread.counterpartEmail}　·　{thread.messages.length} 封往來</p></div><div className="ops-detail-actions"><StatusPill tone={thread.needsReply ? 'yellow' : thread.status === 'closed' ? 'green' : 'blue'}>{thread.needsReply ? '待回覆' : thread.status === 'closed' ? '已處理' : '進行中'}</StatusPill>{thread.status === 'closed' ? null : <WarmButton size="sm" variant="secondary" onClick={async () => { try { await markThreadsHandled([thread.id]); await onHandled(); } catch (e) { onError(e instanceof Error ? e.message : '標記為已處理失敗'); } }}>標為已處理</WarmButton>}</div></div><div className="ops-message-list">{thread.messages.map((message) => <article className={`ops-message ops-message--${message.direction}`} key={message.id}><header><span><strong>{message.direction === 'inbound' ? message.from : `寄給 ${message.to}`}</strong><small>{message.subject}</small></span><small>{formatDate(message.sentAt)}</small></header><p>{message.body || message.snippet || '（沒有可顯示的純文字內容）'}</p>{message.attachments.map((attachment) => <button type="button" className="ops-attachment" key={attachment.id} disabled={!attachment.storagePath} onClick={async () => { if (!attachment.storagePath) return; const url = await createEmailAttachmentUrl(attachment.storagePath); window.open(url, `_blank`, `noopener,noreferrer`); }}><Paperclip size={13} aria-hidden="true" /> {attachment.filename} · {formatBytes(attachment.sizeBytes)}</button>)}</article>)}</div>{thread.registrationId ? <section className="ops-compose"><div className="ops-form-grid"><Select label="套用範本" name="compose-template" value={templateId} onChange={(e) => applyTemplate(e.target.value)} options={[{ value: '', label: '不使用範本' }, ...templates.map((template) => ({ value: template.id, label: template.name }))]} /><TextInput label="收件者" name="compose-to" value={recipient} placeholder="讀不到這筆報名的信箱" readOnly /><div className="ops-full"><TextInput label="主旨" name="compose-subject" value={subject} onChange={(e) => { setSubject(e.target.value); scheduleDraft(); }} /></div><TextInput label="副本 CC" name="compose-cc" value={cc} placeholder="多個地址以逗號分隔" onChange={(e) => { setCc(e.target.value); scheduleDraft(); }} /><TextInput label="密件 BCC" name="compose-bcc" value={bcc} onChange={(e) => { setBcc(e.target.value); scheduleDraft(); }} /><div className="ops-full"><Textarea label="信件內容" name="compose-body" rows={8} value={body} onChange={(e) => { setBody(e.target.value); scheduleDraft(); }} helpText="範本只會帶入初稿；寄出前可自由編輯，所有草稿修改會保留版本。" /></div></div>{sendError ? <OpsNotice tone="danger" role="alert">{sendError}</OpsNotice> : null}{otherSender ? <OpsNotice tone="warning">對方這次是用另一個信箱寫來的（{thread.counterpartEmail}），回信會寄到報名留的信箱 {recipient}。</OpsNotice> : null}<div className="ops-compose-actions"><span className="ops-draft-state">{draftState}</span><WarmButton size="sm" variant="secondary" icon={Save} onClick={() => void persistDraft()}>儲存草稿</WarmButton><WarmButton size="sm" icon={Send} onClick={() => void sendMessage()} disabled={sending || !recipient || !subject.trim() || !body.trim()}>{sending ? '寄送中…' : recipient ? `寄出回覆給 ${recipient}` : '寄出回覆'}</WarmButton></div></section> : <OpsNotice tone="warning">這封信尚未關聯報名資料。完成 Gmail 同步配對或從人員主檔連結後即可回覆。</OpsNotice>}</>;
 }
 
 function splitEmails(value: string) { return value.split(/[;,，；]/).map((item) => item.trim()).filter(Boolean); }
