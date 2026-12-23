@@ -1005,3 +1005,19 @@ console.log('報名可用性單一來源 checks passed.');
   }
 }
 console.log('信件狀態機 checks passed.');
+
+/* 信不可寄錯人、不可帶著沒換掉的變數、換場次不可一點就生效。 */
+requireText('src/admin/pages/RegistrationsOperationsPage.tsx', ['composeFor.current !== current.registration.id', 'composeFor.current === selectedId', 'residualVariables(compose.subject, compose.body)']);
+requireText('src/admin/pages/InboxPage.tsx', ['<ThreadDetail key={selected.id}', 'residualVariables(subject, body)', 'attachConfirmButtons: false']);
+requireText('src/admin/operations/RegistrationTable.tsx', ['function SessionPick', '確定改']);
+if (/未指定<\/option>/.test(read('src/admin/operations/RegistrationTable.tsx'))) throw new Error('場次下拉不可有「未指定」：選到的人會掉出所有名單、收不到通知。');
+requireText('src/routes/RegisterPage.tsx', ['submittedMessage(slug)']);
+{
+  const { submittedMessage } = await import('../src/lib/submittedMessage.ts');
+  const say = (slug) => { const m = submittedMessage(slug); return m.title + m.lines.join(''); };
+  // 開放參加的聚會不審核：完成頁不可以叫人等結果。
+  if (!say('peer-group').includes('不用等審核') || /錄取|確認信/.test(say('peer-group'))) throw new Error('互助聚會完成頁不可要求等待審核');
+  for (const slug of ['parent', 'navigator', 'career']) if (!say(slug).includes('才算預約成功')) throw new Error(`${slug} 完成頁要說清楚尚未確定`);
+  if (/審核|錄取|直接/.test(say('co-host'))) throw new Error('分不出類型時只能說已收到');
+}
+console.log('寄信對象與報名完成說明 checks passed.');

@@ -369,6 +369,37 @@ function slotLabel(session: SessionSlot) {
  */
 export const MULTI_SESSION_SLUGS = ['peer-group'];
 
+/**
+ * 換場次：選了之後還要按一下才算數。下拉一點就移人的話，捲動或手滑會讓人默默換場，
+ * 行前信跟著寄錯場，而本人與後台都不會知道。
+ * 沒有「未指定」：那會讓人掉出所有名單、收不到任何通知；不參加了請改狀態為「已取消」。
+ */
+function SessionPick({ row, options }: { row: RowContext; options: SessionSlot[] }) {
+  const [next, setNext] = useState<string>();
+  const multi = row.heldSessions.length > 1;
+  const from = multi ? undefined : row.session;
+  const target = options.find((session) => session.id === next);
+  return <div className="ops-multi-slot">
+    <select
+      className={`ops-cell-select ops-cell-select--${multi ? 'red' : row.session ? 'green' : 'gray'}`}
+      value={next ?? from?.id ?? ''}
+      disabled={row.busy}
+      onChange={(e) => setNext(e.target.value && e.target.value !== from?.id ? e.target.value : undefined)}
+    >
+      {from ? null : <option value="">{multi ? '選定一個時段…' : '還沒選場次'}</option>}
+      {options.map((session) => <option key={session.id} value={session.id}>
+        {slotLabel(session)}｜{session.title}
+        {session.status === 'done' ? '（已完成）' : session.status === 'cancelled' ? '（已取消）' : multi && row.heldSessions.some((held) => held.id === session.id) ? '（目前佔用）' : ''}
+      </option>)}
+    </select>
+    {target ? <div className="ops-move-confirm">
+      <span>{multi ? `只留 ${slotLabel(target)}？` : from ? `從 ${slotLabel(from)} 改到 ${slotLabel(target)}？` : `排進 ${slotLabel(target)}？`}</span>
+      <button type="button" className="ops-link-button" disabled={row.busy} onClick={() => { row.setSessions([target.id]); setNext(undefined); }}>確定改</button>
+      <button type="button" className="ops-link-button" onClick={() => setNext(undefined)}>不改</button>
+    </div> : null}
+  </div>;
+}
+
 /** 確定場次：直接在格內換場次，走原子移轉。 */
 const sessionSelectColumn: RegistrationColumn = {
   key: 'sessionPick',
@@ -395,33 +426,11 @@ const sessionSelectColumn: RegistrationColumn = {
     if (multi) {
       return <div className="ops-multi-slot">
         <span className="ops-multi-slot__warn">{released ? `勾了 ${row.heldSessions.length} 個候選時段` : `⚠ 佔用 ${row.heldSessions.length} 個時段`}</span>
-        <select
-          className="ops-cell-select ops-cell-select--red"
-          value=""
-          disabled={row.busy}
-          title="選一個時段收斂；其餘時段的名額會自動釋放"
-          onChange={(e) => e.target.value && row.setSessions([e.target.value])}
-        >
-          <option value="">選定一個時段…</option>
-          {options.map((session) => <option key={session.id} value={session.id}>
-            {slotLabel(session)}｜{session.title}{held.has(session.id) ? '（目前佔用）' : ''}
-          </option>)}
-        </select>
+<SessionPick row={row} options={options} />
         <small className="ops-multi-slot__list">目前佔住：{row.heldSessions.map(slotLabel).join('、')}</small>
       </div>;
     }
-    return <select
-      className={`ops-cell-select ops-cell-select--${row.session ? 'green' : 'gray'}`}
-      value={row.session?.id ?? ''}
-      disabled={row.busy}
-      onChange={(e) => row.setSessions(e.target.value ? [e.target.value] : [])}
-    >
-      <option value="">未指定</option>
-      {options.map((session) => <option key={session.id} value={session.id}>
-        {new Date(session.startsAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}｜{session.title}
-        {session.status === 'done' ? '（已完成）' : session.status === 'cancelled' ? '（已取消）' : ''}
-      </option>)}
-    </select>;
+    return <SessionPick row={row} options={options} />;
   },
 };
 
@@ -448,18 +457,7 @@ const multiSessionColumn: RegistrationColumn = {
       (session) => held.has(session.id) || session.id === row.session?.id
         || (session.status !== 'done' && session.status !== 'cancelled'),
     );
-    return <select
-      className={`ops-cell-select ops-cell-select--${row.session ? 'green' : 'gray'}`}
-      value={row.session?.id ?? ''}
-      disabled={row.busy}
-      onChange={(e) => row.setSessions(e.target.value ? [e.target.value] : [])}
-    >
-      <option value="">未指定</option>
-      {options.map((session) => <option key={session.id} value={session.id}>
-        {new Date(session.startsAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}｜{session.title}
-        {session.status === 'done' ? '（已完成）' : session.status === 'cancelled' ? '（已取消）' : ''}
-      </option>)}
-    </select>;
+    return <SessionPick row={row} options={options} />;
   },
 };
 

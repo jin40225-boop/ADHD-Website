@@ -5,6 +5,7 @@ import { TextInput, Textarea, Select } from '@/components/ui/FormField/FormField
 import { WarmButton } from '@/components/ui/WarmButton/WarmButton';
 import { adminListEmailTemplates, invokeSendEmail } from '@/lib/api';
 import { createEmailAttachmentUrl, deleteThreads, getGmailSyncState, listInbox, markThreadRead, markThreadsHandled, saveDraft } from '../operations/api';
+import { residualVariables } from '../operations/emailCompose';
 import { syncGmailUntilDone, syncSummary } from '../operations/gmailSync';
 import type { GmailSyncState, OperationalThread } from '../operations/types';
 import { EmptyPanel, InlineSpinner, OpsNotice, PageHeader, StatusPill } from '../operations/components';
@@ -109,7 +110,7 @@ export default function InboxPage() {
         </div> : null}
       </div>
       {confirmingDelete && selectedIds.length ? <OpsNotice tone="danger" role="alert">將永久刪除 {selectedIds.length} 個對話，連同其中所有信件內容與附件檔案，無法復原。Gmail 上的原信不受影響。</OpsNotice> : null}
-      <div className="ops-thread-list" style={{ padding: '.8rem' }}>{filtered.map((thread) => <div key={thread.id} className={`ops-thread-row ${thread.id === selected?.id ? 'ops-thread-row--active' : ''}`}><input type="checkbox" className="ops-thread-check" checked={selectedIds.includes(thread.id)} onChange={() => togglePicked(thread.id)} disabled={batchBusy} aria-label={`選取 ${thread.subject || '（無主旨）'}`} /><button type="button" onClick={() => setSelectedId(thread.id)} className={`ops-list-button ${thread.id === selected?.id ? 'ops-list-button--active' : ''}`}><div className="ops-list-row"><span><strong>{thread.subject || '（無主旨）'}</strong><small>{thread.counterpartEmail}</small></span>{thread.hasUnread ? <StatusPill tone="coral">新信</StatusPill> : null}</div><small>{thread.messages.at(-1)?.snippet || thread.messages.at(-1)?.body.slice(0, 70) || '尚無信件內容'}</small><div className="ops-list-meta">{thread.needsReply ? <StatusPill tone="yellow">待回覆</StatusPill> : null}{!thread.registrationId ? <StatusPill tone="red">未關聯</StatusPill> : null}<StatusPill>{thread.messages.length} 封</StatusPill></div></button></div>)}{!filtered.length ? <EmptyPanel title="這個檢視沒有信件" /> : null}</div></section><section className="ops-panel">{selected ? <ThreadDetail thread={selected} onSent={async (sandbox) => { setNotice(sandbox ? '測試信已寄到測試信箱，報名狀態沒有改變' : '信件已寄出並保留在往來紀錄。'); await reload(); }} onHandled={async () => { setNotice('已標為已處理。對方再來新信時會自動重新亮起。'); await reload(); }} onError={setError} /> : <EmptyPanel title="請選擇一個對話" description="左側會列出已同步的收件與寄件對話。" />}</section></div>}
+      <div className="ops-thread-list" style={{ padding: '.8rem' }}>{filtered.map((thread) => <div key={thread.id} className={`ops-thread-row ${thread.id === selected?.id ? 'ops-thread-row--active' : ''}`}><input type="checkbox" className="ops-thread-check" checked={selectedIds.includes(thread.id)} onChange={() => togglePicked(thread.id)} disabled={batchBusy} aria-label={`選取 ${thread.subject || '（無主旨）'}`} /><button type="button" onClick={() => setSelectedId(thread.id)} className={`ops-list-button ${thread.id === selected?.id ? 'ops-list-button--active' : ''}`}><div className="ops-list-row"><span><strong>{thread.subject || '（無主旨）'}</strong><small>{thread.counterpartEmail}</small></span>{thread.hasUnread ? <StatusPill tone="coral">新信</StatusPill> : null}</div><small>{thread.messages.at(-1)?.snippet || thread.messages.at(-1)?.body.slice(0, 70) || '尚無信件內容'}</small><div className="ops-list-meta">{thread.needsReply ? <StatusPill tone="yellow">待回覆</StatusPill> : null}{!thread.registrationId ? <StatusPill tone="red">未關聯</StatusPill> : null}<StatusPill>{thread.messages.length} 封</StatusPill></div></button></div>)}{!filtered.length ? <EmptyPanel title="這個檢視沒有信件" /> : null}</div></section><section className="ops-panel">{selected ? <ThreadDetail key={selected.id} thread={selected} onSent={async (sandbox) => { setNotice(sandbox ? '測試信已寄到測試信箱，報名狀態沒有改變' : '信件已寄出並保留在往來紀錄。'); await reload(); }} onHandled={async () => { setNotice('已標為已處理。對方再來新信時會自動重新亮起。'); await reload(); }} onError={setError} /> : <EmptyPanel title="請選擇一個對話" description="左側會列出已同步的收件與寄件對話。" />}</section></div>}
   </div>;
 }
 
@@ -138,10 +139,12 @@ function ThreadDetail({ thread, onSent, onHandled, onError }: { thread: Operatio
   function applyTemplate(id: string) { setTemplateId(id); const template = templates.find((item) => item.id === id); if (template) { setSubject(template.subject); setBody(template.body); queueMicrotask(scheduleDraft); } }
   async function sendMessage() {
     if (!thread.registrationId || !subject.trim() || !body.trim()) return;
+    const residual = residualVariables(subject, body);
+    if (residual.length) { onError(`信裡還有沒換成真正內容的地方：${residual.map((name) => `{{${name}}}`).join('、')}。這封信沒有寄出，請先改掉。`); return; }
     setSending(true); onError('');
     try {
       await persistDraft();
-      const result = await invokeSendEmail({ registrationId: thread.registrationId, subject, body, cc: splitEmails(cc), bcc: splitEmails(bcc), threadId: thread.id });
+      const result = await invokeSendEmail({ registrationId: thread.registrationId, subject, body, cc: splitEmails(cc), bcc: splitEmails(bcc), threadId: thread.id, attachConfirmButtons: false });
       // 測試信沒有真的寄給對方：內容與草稿都留著，也不標成已寄出。
       if (!result.sandbox) { setBody(''); setCc(''); setBcc(''); setDraftState('已寄出'); }
       await onSent(result.sandbox);

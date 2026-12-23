@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Paperclip } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { adminListEmailTemplates, adminListFormSchemas, adminListProjects, adminListSessions, invokeSendEmail } from '@/lib/api';
 import type { EmailTemplate, FormSchema, Project, SessionSlot } from '@contracts/types';
-import { TEMPLATE_VARIABLES, applyTemplate, buildContext, letterKindOf, withReplyDeadline } from '../operations/emailCompose';
+import { TEMPLATE_VARIABLES, applyTemplate, buildContext, letterKindOf, residualVariables, withReplyDeadline } from '../operations/emailCompose';
 import { TextInput, Textarea, Select } from '@/components/ui/FormField/FormField';
 import { WarmButton } from '@/components/ui/WarmButton/WarmButton';
 import { createCaseFromRegistration, createEmailAttachmentUrl, getAppSettings, importGmailHistory, listContacts, listNotes, markThreadRead, moveRegistrationSessions, saveNote, saveTask, transitionRegistration, updateRegistrationAdministration } from '../operations/api';
@@ -47,6 +47,8 @@ export default function RegistrationsOperationsPage() {
   // attachButtons 預設 false：沒有選範本就無從判斷這是不是要對方回覆出席的信，
   // 而多附兩個確認連結是寄出去才會發現的錯，少附則當場看得到那個沒勾的框。
   const [compose, setCompose] = useState({ templateId: '', subject: '', body: '', attachButtons: false, isFollowUp: false, cc: [] as string[] });
+  /** 這份信稿是替哪一筆報名寫的。收件人取自目前打開的人，信稿不跟著換就會把甲的信寄給乙。 */
+  const composeFor = useRef<string>();
   const [missingVars, setMissingVars] = useState<string[]>([]); const [sending, setSending] = useState(false); const [confirmingImport, setConfirmingImport] = useState(false);
   /** 信件往來面板：預設只看最近 5 封，展開才看全部。`mailRead` 是這一輪已把未讀清掉的本地標記。 */
   const [mailExpanded, setMailExpanded] = useState(false); const [mailRead, setMailRead] = useState(false);
@@ -79,6 +81,12 @@ export default function RegistrationsOperationsPage() {
     if (match) { setRosterSessionId(undefined); setSelectedId(match.registration.id); setTab(TABS.some((t) => t.slug === match.registration.projectSlug) ? match.registration.projectSlug! : 'all'); }
   }, [registrations, searchParams]);
   useEffect(() => { if (!current) return; setDraft({ ...current.registration }); setAnswers({ ...current.registration.answers }); listNotes({ registrationId: current.registration.id }).then(setNotes).catch(() => setNotes([])); }, [selectedId, contacts]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 換到另一個人就清空信稿；關掉再打開同一個人則保留，寫到一半不必重來。
+  useEffect(() => {
+    if (!selectedId || composeFor.current === selectedId) return;
+    composeFor.current = selectedId; setNotice(undefined); setError(undefined);
+    setCompose({ templateId: '', subject: '', body: '', attachButtons: false, isFollowUp: false, cc: [] }); setMissingVars([]);
+  }, [selectedId]);
   /**
    * 打開抽屜就等於看過這個人的往來，未讀跟著消——與收件匣同一套規則
    * （`InboxPage.tsx`：`if (selected?.hasUnread) void markThreadRead(`）。
@@ -179,7 +187,7 @@ export default function RegistrationsOperationsPage() {
 
   const saveAdmin = async () => { if (!current) return; try { await updateRegistrationAdministration(current.registration.id, { answers, priority: draft.priority as WorkPriority, assignedTo: draft.assignedTo || null, nextActionAt: draft.nextActionAt || null }); await reload(); setNotice('報名資料與行政欄位已更新。'); } catch (e) { setError(e instanceof Error ? e.message : '更新失敗'); } };
   const toggleSession = (id: string) => { const ids = draft.sessionIds ?? []; setDraft({ ...draft, sessionIds: ids.includes(id) ? ids.filter((v) => v !== id) : [...ids, id] }); };
-  const saveSessions = async () => { if (!current) return; try { await moveRegistrationSessions(current.registration.id, draft.sessionIds ?? []); await reload(); setNotice('報名場次已原子移轉，原場次與新場次名額已同步。'); } catch (e) { setError(e instanceof Error ? e.message : '場次移轉失敗'); } };
+  const saveSessions = async () => { if (!current) return; if (!(draft.sessionIds ?? []).length) { setError('至少要留一場。這個人不參加了，請把狀態改成「已取消」。'); return; } try { await moveRegistrationSessions(current.registration.id, draft.sessionIds ?? []); await reload(); setNotice('報名場次已原子移轉，原場次與新場次名額已同步。'); } catch (e) { setError(e instanceof Error ? e.message : '場次移轉失敗'); } };
   // 註記只掛報名，不同時掛聯絡人：internal_notes 有 `num_nonnulls(contact_id, registration_id, case_id) = 1`
   // 的約束，兩個都給會被 DB 以 23514 擋下。下一行的 listNotes 本來就只用 registrationId 讀回來。
   const addNote = async () => { if (!current || !note.trim()) return; try { await saveNote({ registrationId: current.registration.id, noteType, content: note }); setNote(''); setNotes(await listNotes({ registrationId: current.registration.id })); setNotice('內部註記已儲存。'); } catch (e) { setError(e instanceof Error ? e.message : '儲存註記失敗'); } };
@@ -226,6 +234,9 @@ export default function RegistrationsOperationsPage() {
   };
   const sendMail = async () => {
     if (!current || !compose.subject.trim() || !compose.body.trim()) { setError('主旨與內容都要填。'); return; }
+    if (composeFor.current !== current.registration.id) { setError('這封信不是寫給目前這個人的，沒有寄出。請重新選範本。'); return; }
+    const residual = residualVariables(compose.subject, compose.body);
+    if (residual.length) { setError(`信裡還有沒換成真正內容的地方：${residual.map((name) => `{{${name}}}`).join('、')}。這封信沒有寄出，請先改掉。`); return; }
     setSending(true);
     try {
       const result = await invokeSendEmail({
@@ -375,8 +386,10 @@ export default function RegistrationsOperationsPage() {
               <input type="checkbox" checked={compose.isFollowUp} onChange={(e) => setCompose({ ...compose, isFollowUp: e.target.checked })} />
               這是催覆信（寄出後狀態轉「已催覆」，而非「等待回覆」）
             </label>
+            {/* 頁首的訊息會被這個抽屜蓋住；寄信的結果要在按鈕旁邊看得到。 */}
+            {error ? <OpsNotice tone="danger">{error}</OpsNotice> : notice ? <OpsNotice tone="success">{notice}</OpsNotice> : null}
             <div className="ops-button-row">
-              <WarmButton disabled={sending} onClick={() => void sendMail()}>{sending ? '寄送中…' : '寄出'}</WarmButton>
+              <WarmButton disabled={sending} onClick={() => void sendMail()}>{sending ? '寄送中…' : `寄給 ${current.contact.displayName || current.registration.email}`}</WarmButton>
               <span className="ops-cell-muted">寄給 {current.registration.email}；寄出後自動勾起「已寄信提醒」並記錄稽核。</span>
             </div>
           </article>

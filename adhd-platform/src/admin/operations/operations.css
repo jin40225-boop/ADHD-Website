@@ -40,6 +40,7 @@
 /* 一筆報名佔住多個時段：把實況攤在清單上，並提供一鍵收斂。紅底是刻意的——
    這是待處理的狀態，不是正常態，掃過清單時要一眼看得到。 */
 .ops-multi-slot{display:flex;flex-direction:column;gap:.2rem;align-items:flex-start}
+.ops-move-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;background:#fff6d6;border-radius:7px;padding:.35rem .5rem;font-size:.85rem;font-weight:700}
 .ops-multi-slot__warn{background:#ffe0da;color:#973d2c;border-radius:7px;font-size:.72rem;font-weight:800;padding:.18rem .4rem;white-space:nowrap}
 .ops-multi-slot__list{color:#8a7168;font-size:.68rem;line-height:1.3}
 .ops-cell-datetime{background:#fff;border:1.5px solid #e0d4c9;border-radius:7px;color:inherit;font:inherit;font-size:.78rem;padding:.16rem .35rem}

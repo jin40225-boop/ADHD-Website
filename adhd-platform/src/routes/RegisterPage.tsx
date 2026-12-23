@@ -21,6 +21,7 @@ import {
   submitRegistration,
 } from '@/lib/api';
 import { isSupabaseReady } from '@/lib/supabase';
+import { submittedMessage } from '@/lib/submittedMessage';
 
 const SESSION_FIELD_KEY = 'sessionIds';
 /** 記錄使用者勾選的確切時段（可讀標籤），供後台審核時直接閱讀。 */
@@ -248,13 +249,9 @@ export default function RegisterPage({ slug, showPastSessions = false }: { slug:
           </div>
         ) : done ? (
           <div className="warm-card p-10 text-center space-y-4 border-line-green">
-            <h1 className="text-2xl font-extrabold text-line-green">報名已送出！</h1>
-            <p className="text-sm leading-relaxed">
-              感謝您的報名。我們收到後會進行審核，
-              <strong>審核結果將以 Email 通知</strong>（請留意垃圾信件匣）。
-              <br />
-              收到「確認成功通知信」才算正式完成預約喔！
-            </p>
+            <h1 className="text-2xl font-extrabold text-line-green">{submittedMessage(slug).title}</h1>
+            {submittedMessage(slug).lines.map((line) => <p key={line} className="text-base leading-relaxed">{line}</p>)}
+            <p className="text-sm text-brown/80">沒看到信時，請先找垃圾信件匣。</p>
             <Link to="/" className="btn-warm inline-block">回首頁</Link>
           </div>
         ) : (
