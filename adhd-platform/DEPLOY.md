@@ -74,7 +74,7 @@ npx supabase functions deploy mcp --no-verify-jwt
 
 **上線驗收**：打開開關，先寄一封，確認測試信箱收到主旨有〔測試〕的信、畫面顯示「測試信已寄到測試信箱」，才算可用。
 
-開關在後台「設定・聯絡人 → 寄信測試」。開著時所有信只寄到測試信箱、不改報名與信件資料、不能邀請新成員；行事曆仍會建真的活動。localhost 與其他網域發出的寄信請求一律當測試處理；同一個 GitHub 帳號的其他 Pages 網站網域相同，會被當成正式站，不可拿來放預覽版。回復時先退回舊版函式，再執行 `supabase/rollback/20261223000051_mail_sandbox.down.sql`。
+開關在後台「設定・聯絡人 → 寄信測試」。開著時所有信只寄到測試信箱、不改報名與信件資料、不能邀請新成員；行事曆仍會建真的活動。localhost 與其他網域發出的寄信請求一律當測試處理；同一個 GitHub 帳號的其他 Pages 網站網域相同，會被當成正式站，不可拿來放預覽版。回復時先退回舊版函式，再執行 `supabase/rollbacks/20261223000051_mail_sandbox.rollback.sql`。
 
 正式 Functions 需要下列 Supabase secrets：
 

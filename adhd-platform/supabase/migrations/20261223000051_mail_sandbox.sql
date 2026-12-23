@@ -2,7 +2,7 @@
 --
 -- 順序：先套這支，再部署寄信函式。函式讀不到這兩個欄位時一律拒寄（刻意的：
 -- 分不出「沙盒關著」和「欄位還沒建」時，寄出去的就可能是寄給真人的測試信）。
--- 可重複執行；回復見 supabase/rollback/20261223000051_mail_sandbox.down.sql。
+-- 可重複執行；回復見 supabase/rollbacks/20261223000051_mail_sandbox.rollback.sql。
 
 alter table public.app_settings
   add column if not exists mail_sandbox boolean not null default false,
