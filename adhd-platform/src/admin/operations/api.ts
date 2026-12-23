@@ -358,6 +358,9 @@ export async function listGeneratedDocuments(): Promise<GeneratedDocumentRecord[
   }));
 }
 
+/** 寄信沙盒開關變動時通知後台頂端長條，不必整頁重新整理。 */
+export const MAIL_SETTINGS_EVENT = 'ops:mail-settings-changed';
+
 export async function getAppSettings(): Promise<AppSettings> {
   const { data, error } = await db().from('app_settings').select('*').maybeSingle();
   assert(error, '讀取設定失敗');
@@ -369,10 +372,13 @@ export async function getAppSettings(): Promise<AppSettings> {
     syncSubjectKeywords: Array.isArray(data?.sync_subject_keywords) ? (data!.sync_subject_keywords as string[]).map(String) : [],
     syncSince: data?.sync_since ? String(data.sync_since).slice(0, 10) : undefined,
     updatedAt: data?.updated_at ?? undefined,
+    mailSandboxAvailable: Boolean(data) && 'mail_sandbox' in data,
+    mailSandbox: data?.mail_sandbox === true,
+    sandboxRecipient: data?.sandbox_recipient ?? undefined,
   };
 }
 
-export async function updateAppSettings(patch: { followUpDays?: number; syncLabelIds?: string[]; syncSubjectKeywords?: string[]; syncSince?: string | null }) {
+export async function updateAppSettings(patch: { followUpDays?: number; syncLabelIds?: string[]; syncSubjectKeywords?: string[]; syncSince?: string | null; mailSandbox?: boolean; sandboxRecipient?: string | null }) {
   const { error } = await db()
     .from('app_settings')
     .update({
@@ -382,10 +388,13 @@ export async function updateAppSettings(patch: { followUpDays?: number; syncLabe
       ...(patch.syncLabelIds === undefined ? {} : { sync_label_ids: patch.syncLabelIds }),
       ...(patch.syncSubjectKeywords === undefined ? {} : { sync_subject_keywords: patch.syncSubjectKeywords }),
       ...(patch.syncSince === undefined ? {} : { sync_since: patch.syncSince || null }),
+      ...(patch.mailSandbox === undefined ? {} : { mail_sandbox: patch.mailSandbox }),
+      ...(patch.sandboxRecipient === undefined ? {} : { sandbox_recipient: patch.sandboxRecipient || null }),
       updated_at: new Date().toISOString(),
     })
     .eq('id', true);
   assert(error, '更新設定失敗');
+  if (patch.mailSandbox !== undefined) window.dispatchEvent(new Event(MAIL_SETTINGS_EVENT));
 }
 
 /** 唯讀：列出信箱裡使用者自建的 Gmail 標籤，給設定頁的下拉用（存 id、顯示名稱）。 */
@@ -785,7 +794,7 @@ export async function listTeamMembers(): Promise<TeamMemberRecord[]> {
 
 export async function inviteTeamMember(projectId: string, email: string, role: TeamMemberRecord['role']) {
   const { data, error } = await db().functions.invoke('team-invite', { body: { projectId, email: email.trim().toLowerCase(), role } });
-  assert(error, '邀請團隊成員失敗');
+  await assertFunction(error, '邀請團隊成員失敗');
   return data as { ok: boolean; invited: boolean; userId: string };
 }
 

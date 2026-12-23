@@ -232,10 +232,12 @@ export default function DocumentsPage() {
       const result = await invokeBulkEmail({ contactIds: recipients.map((item) => item.contactId), subject: bulk.subject, body: bulk.body });
       await reload();
       setConfirming(false);
-      setBulk({ groupIds: [], includeIds: [], excludeIds: [], sessionId: '', templateId: '', subject: '', body: '' });
+      // 測試信沒有真的寄給這些人，名單與內容留著，之後正式寄不必重選。
+      if (!result.sandbox) setBulk({ groupIds: [], includeIds: [], excludeIds: [], sessionId: '', templateId: '', subject: '', body: '' });
       setError(undefined);
       // 0 封不是成功。名單空掉（例如類群裡一個人也沒有）時，「全部成功」會讓人以為通知過了。
       if (!result.sent) setError(`一封也沒有寄出——最終名單上沒有任何收得到信的人${result.failed.length ? `，${result.failed.length} 封失敗` : ''}。`);
+      else if (result.sandbox) setNotice(`測試信已寄到測試信箱，報名狀態沒有改變${result.note ? `（${result.note}）` : ''}${result.failed.length ? `；${result.failed.length} 封失敗` : ''}`);
       else setNotice(result.failed.length
         ? `已寄出 ${result.sent} 封，${result.failed.length} 封失敗（失敗原因已記入稽核）。`
         : `已寄出 ${result.sent} 封，全部成功。`);

@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { SANDBOX_SUBJECT_PREFIX } from '../_shared/mailGuard.ts';
 import { threadStateUpdate } from '../_shared/mailState.ts';
 const corsHeaders = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 function jsonResponse(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }); }
@@ -344,6 +345,9 @@ async function runSync(admin: ReturnType<typeof createClient>, actorId: string, 
         // 標籤與關鍵字那兩條都是交集判斷：任何一個命中就算數。
         // 主旨比對用小寫，與 Gmail 搜尋的不分大小寫一致——否則搜尋找得到、閘門卻擋下來。
         const metaSubject = String(metaHeaders.subject ?? '').toLowerCase();
+        // 寄信測試的信留在同一個信箱裡。收回來會建出假的信件串、開始算催覆期限，
+        // 甚至把報名的 thread_id 改指到測試信，等於測試動到真資料。回覆也帶著同樣字樣，一併略過。
+        if (metaSubject.includes(SANDBOX_SUBJECT_PREFIX)) return { id, inScope: false };
         const inScope = knownAddresses.has(metaCounterpart)
           || knownThreads.has(String(meta.threadId))
           || syncLabelIds.some((labelId) => metaLabels.includes(labelId))

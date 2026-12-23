@@ -25,10 +25,11 @@ export default function SettingsPage() {
   const [daysDraft, setDaysDraft] = useState('3');
   const [labels, setLabels] = useState<GmailLabel[]>([]); const [labelError, setLabelError] = useState<string>();
   const [keywordDraft, setKeywordDraft] = useState(''); const [sinceDraft, setSinceDraft] = useState('');
+  const [recipientDraft, setRecipientDraft] = useState('');
 
   const reload = async () => {
     const [nextContacts, nextGroups, nextTemplates, nextSettings] = await Promise.all([listContacts(), listContactGroups(), adminListEmailTemplates(), getAppSettings()]);
-    setContacts(nextContacts); setGroups(nextGroups); setTemplates(nextTemplates); setSettings(nextSettings); setDaysDraft(String(nextSettings.followUpDays)); setKeywordDraft((nextSettings.syncSubjectKeywords ?? []).join('、')); setSinceDraft(nextSettings.syncSince ?? '');
+    setContacts(nextContacts); setGroups(nextGroups); setTemplates(nextTemplates); setSettings(nextSettings); setDaysDraft(String(nextSettings.followUpDays)); setKeywordDraft((nextSettings.syncSubjectKeywords ?? []).join('、')); setSinceDraft(nextSettings.syncSince ?? ''); setRecipientDraft(nextSettings.sandboxRecipient ?? '');
   };
   useEffect(() => { reload().catch((e: unknown) => setError(e instanceof Error ? e.message : '讀取設定失敗')).finally(() => setLoading(false)); }, []);
   // 標籤清單讀不到不該讓整頁失敗——它只是下拉的選項來源，其餘設定照樣要能改。
@@ -101,6 +102,19 @@ export default function SettingsPage() {
         : '同步標籤已全部取消；已收的信不受影響。');
   };
 
+  // 格式要求與寄信函式（_shared/mailGuard.ts）相同，避免開得起來、卻每封都被拒寄。
+  const recipient = recipientDraft.trim();
+  const recipientValid = /^[^\s@<>,;:"]+@[^\s@<>,;:"]+\.[^\s@<>,;:"]+$/.test(recipient);
+  const saveRecipient = async () => {
+    if (recipient ? !recipientValid : settings.mailSandbox) { setError(recipient ? '測試信箱格式不正確。' : '寄信測試開著時，測試信箱不能清空。'); return; }
+    await run('sandbox', () => updateAppSettings({ sandboxRecipient: recipient || null }), '測試信箱已儲存。');
+  };
+  const toggleSandbox = async (on: boolean) => {
+    // 打開時連同框裡的信箱一起存：畫面上看到哪個信箱，信就寄到哪個。
+    await run('sandbox', () => updateAppSettings(on ? { mailSandbox: true, sandboxRecipient: recipient } : { mailSandbox: false }),
+      on ? '寄信測試已開啟。' : '寄信測試已關閉，之後的信會寄給真正的收件人。');
+  };
+
   const drafts = templates.filter((template) => template.reviewStatus === 'draft');
 
   if (loading) return <InlineSpinner />;
@@ -108,6 +122,24 @@ export default function SettingsPage() {
     <SavingIndicator active={Boolean(busyId)} />
     <PageHeader eyebrow="設定" title="設定・聯絡人" description="常用聯絡人、類群、信件狀態門檻與範本庫。" />
     {notice ? <OpsNotice tone="success">{notice}</OpsNotice> : null}{error ? <OpsNotice tone="danger">{error}</OpsNotice> : null}
+
+    <article className="ops-panel">
+      <div className="ops-panel-header"><div><h2>🧪 寄信測試</h2></div></div>
+      {settings.mailSandboxAvailable ? <>
+        <div className="ops-form-grid">
+          <TextInput label="測試信箱" type="email" value={recipientDraft} onChange={(e) => setRecipientDraft(e.target.value)} />
+        </div>
+        <p><label className="ops-inline-check"><span className="ops-switch"><input
+          type="checkbox" checked={Boolean(settings.mailSandbox)}
+          disabled={busyId === 'sandbox' || (!settings.mailSandbox && !recipientValid)}
+          onChange={(e) => void toggleSandbox(e.target.checked)}
+        /><span className="ops-switch-slider" /></span> 寄信測試</label></p>
+        {settings.mailSandbox
+          ? <OpsNotice tone="warning">所有信只會寄到這個信箱，不會改報名狀態。<br />注意：建立行事曆仍會建真的活動。</OpsNotice>
+          : <p className="ops-cell-muted">填了測試信箱才能開啟。</p>}
+        <div className="ops-button-row"><WarmButton variant="secondary" onClick={() => void saveRecipient()}>儲存信箱</WarmButton></div>
+      </> : <OpsNotice tone="warning">資料庫尚未更新，暫時不能使用</OpsNotice>}
+    </article>
 
     <article className="ops-panel">
       <div className="ops-panel-header"><div><h2>👥 常用聯絡人</h2><p>置頂於寄件人／副本選單。欄位可直接改，改動會記錄歷程。</p></div></div>

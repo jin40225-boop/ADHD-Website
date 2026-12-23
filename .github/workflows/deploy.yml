@@ -37,6 +37,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run check:operations
       - run: npm run check:mailstate
+      - run: npm run check:mailsandbox
+      - run: npm run check:sessionphase
       - run: npm run deploy
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}

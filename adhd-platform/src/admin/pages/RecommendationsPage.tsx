@@ -1,6 +1,6 @@
 /**
  * 推薦資料庫審核：投稿佇列與公開 recommendations 都以 Supabase 為正式來源。
- * 未設定 Supabase 時使用去識別示意投稿與版本化 JSON 後援。
+ * 未設定 Supabase 時使用去識別示意投稿、推薦資料為空清單。
  */
 import { useEffect, useMemo, useState } from 'react';
 import type { Recommendation, RecommendationSubmission } from '@contracts/types';
@@ -12,11 +12,9 @@ import {
   adminSaveRecommendation,
   getPublicRecommendations,
 } from '@/lib/api';
-import recommendationsData from '@/data/recommendations.json';
 import DemoDataNotice from '../DemoDataNotice';
 import { InlineSpinner, OpsNotice, PageHeader } from '../operations/components';
 
-const fallbackPublished = recommendationsData as Recommendation[];
 const validCategories = new Set<Recommendation['category']>(['doctor', 'assessment', 'therapy', 'community', 'other']);
 const validAudiences = new Set<Recommendation['audience']>(['child', 'adult', 'all']);
 const validRegions = new Set<Recommendation['region']>([
@@ -76,7 +74,7 @@ function toRecommendation(
 
 export default function RecommendationsPage() {
   const [submissions, setSubmissions] = useState<RecommendationSubmission[]>([]);
-  const [published, setPublished] = useState<Recommendation[]>(fallbackPublished);
+  const [published, setPublished] = useState<Recommendation[]>([]);
   const [loading, setLoading] = useState(true);
   const [demoMode, setDemoMode] = useState(false);
   const [loadError, setLoadError] = useState<string>();
@@ -94,13 +92,13 @@ export default function RecommendationsPage() {
         ]);
         if (cancelled) return;
         setSubmissions(rows.filter((row) => row.status === 'pending'));
-        setPublished(livePublished.length ? livePublished : fallbackPublished);
+        setPublished(livePublished);
         setDemoMode(false);
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError && err.code === 'NOT_READY') {
           setSubmissions(mockSubmissions);
-          setPublished(fallbackPublished);
+          setPublished([]);
           setDemoMode(true);
         } else {
           setLoadError(err instanceof Error ? err.message : '讀取投稿佇列失敗');

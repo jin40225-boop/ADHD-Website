@@ -233,6 +233,8 @@ export default function RegistrationsOperationsPage() {
         cc: compose.cc, attachConfirmButtons: compose.attachButtons, isFollowUp: compose.isFollowUp,
       });
       await reload();
+      // 測試信沒有真的寄給對方，草稿留著，之後正式寄不必重打。
+      if (result.sandbox) { setError(undefined); setNotice('測試信已寄到測試信箱，報名狀態沒有改變'); return; }
       setCompose({ templateId: '', subject: '', body: '', attachButtons: false, isFollowUp: false, cc: [] });
       setMissingVars([]); setError(undefined);
       setNotice(`已寄出。信件狀態轉為「${result.mailState === 'reminded' ? '已催覆' : '已寄出・等待回覆'}」，已寄信提醒已勾起。`);

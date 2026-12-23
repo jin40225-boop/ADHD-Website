@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { applyPageMetadata } from '@/routes/page-metadata';
+import { getAppSettings, MAIL_SETTINGS_EVENT } from './operations/api';
 import './operations/operations.css';
 
 interface NavItem { to: string; label: string; icon: LucideIcon; end?: boolean }
@@ -62,9 +63,17 @@ export default function AdminShell() {
   const { user, signOut } = useAuth();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mailSandbox, setMailSandbox] = useState(false);
   const current = NAV_GROUPS.flatMap((group) => group.items).find((item) => item.end ? location.pathname === item.to : location.pathname.startsWith(item.to));
   useEffect(() => {
     applyPageMetadata(location.pathname);
+  }, [location.pathname]);
+  // 換頁時順便重讀：開關可能是別人在別台電腦切的。讀不到就維持原狀，不能讓整個後台壞掉。
+  useEffect(() => {
+    const refresh = () => { getAppSettings().then((next) => setMailSandbox(Boolean(next.mailSandbox))).catch(() => undefined); };
+    refresh();
+    window.addEventListener(MAIL_SETTINGS_EVENT, refresh);
+    return () => window.removeEventListener(MAIL_SETTINGS_EVENT, refresh);
   }, [location.pathname]);
 
   return (
@@ -88,7 +97,10 @@ export default function AdminShell() {
         <Link to="/" className="ops-link-button">前台</Link>
       </header>
       {menuOpen ? <><div className="ops-mobile-backdrop" onClick={() => setMenuOpen(false)} aria-hidden="true" /><aside className="ops-mobile-drawer"><Navigation onNavigate={() => setMenuOpen(false)} /></aside></> : null}
-      <main className="ops-main"><div className="ops-content"><Outlet /></div></main>
+      <main className="ops-main">
+        {mailSandbox ? <Link to="/admin/settings" className="ops-sandbox-bar">寄信測試中，信只會寄到測試信箱</Link> : null}
+        <div className="ops-content"><Outlet /></div>
+      </main>
     </div>
   );
 }

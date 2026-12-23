@@ -8,6 +8,7 @@ import type { FormSchema, Project, SessionAttachment, SessionSlot, SessionStatus
 import { CheckboxGroup, TextInput, Textarea, Select } from '@/components/ui/FormField/FormField';
 import { WarmButton } from '@/components/ui/WarmButton/WarmButton';
 import { adminListFormSchemas, adminListProjects, adminListSessions, adminSaveSession, invokeCalendarUpsert } from '@/lib/api';
+import { nextSessionStatus, sessionPhase } from '@/lib/sessionPhase';
 import { isSupabaseReady } from '@/lib/supabase';
 import DemoDataNotice from '../DemoDataNotice';
 import { listActivities, listContacts } from '../operations/api';
@@ -66,6 +67,8 @@ export default function SessionsPage() {
   const current = sessions.find((session) => session.id === selectedId);
   useEffect(() => { setDraft(current ? { ...current } : undefined); setAttachmentsText(attachmentsToText(current?.attachments)); }, [selectedId, sessions]); // eslint-disable-line react-hooks/exhaustive-deps
   const filtered = useMemo(() => sessions.filter((session) => projectFilter === 'all' || session.projectId === projectFilter), [sessions, projectFilter]);
+  // 數全部場次，不跟著服務線篩選走：切到別條線時，沒結案的場次不該就看不見。
+  const expiredCount = sessions.filter((session) => sessionPhase(session, new Date()) === 'needsClosing').length;
   /**
    * 這個場次的服務線是不是申請制。只有申請制（on_confirm）支援「額滿後仍收候補」——
    * 先到先得允許一人報多場，而名額旗標 `capacity_released_at` 是每筆報名一個，
@@ -82,10 +85,7 @@ export default function SessionsPage() {
     if (patch.capacity !== undefined && patch.capacity < session.bookedCount) {
       setError(`名額不能小於已報名數（目前 ${session.bookedCount} 人）。要先移轉或退回報名，才能調降名額。`); return;
     }
-    // 名額改動後重算額滿狀態；已完成／已取消／未上架的場次不因名額而被改狀態。
-    const status = patch.capacity !== undefined && (session.status === 'open' || session.status === 'full')
-      ? (session.bookedCount >= patch.capacity ? 'full' : 'open')
-      : patch.status ?? session.status;
+    const status = nextSessionStatus(session, patch);
     setBusyId(session.id);
     try { await adminSaveSession({ ...session, ...patch, status }); await reload(); setNotice(message); setError(undefined); }
     catch (e) { setError(e instanceof Error ? e.message : '儲存失敗'); }
@@ -121,6 +121,7 @@ export default function SessionsPage() {
     <PageHeader eyebrow="場次" title="場次管理" description="名額與截止可直接改；上下架用 toggle；點服務線開詳情，主題與客座在那裡公布。" actions={<WarmButton onClick={() => void createSession()}>＋ 新增場次</WarmButton>} />
     {live ? null : <DemoDataNotice />}
     {notice ? <OpsNotice tone="success">{notice}</OpsNotice> : null}{error ? <OpsNotice tone="danger">{error}</OpsNotice> : null}
+    {expiredCount ? <OpsNotice tone="warning">有 {expiredCount} 場已過期，還沒結案</OpsNotice> : null}
     <OpsNotice tone="info">名額滿 → 前台自動關閉；未上架的場次不會出現在前台「即將場次」。導航計畫的候選時段在場次詳情逐一調整。建 Meet／行事曆也在詳情裡。</OpsNotice>
     <div className="ops-toolbar">
       <Select label="服務線" value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)}>

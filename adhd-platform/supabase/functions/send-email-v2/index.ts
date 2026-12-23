@@ -7,10 +7,14 @@
  *   2. 群發（contactIds）——同一封信寄給多個聯絡人，各自建立以聯絡人為主的信件串。
  *      群發是宣傳/通知性質，不附出席確認按鈕，也不動任何報名的狀態。
  *
+ * 寄信沙盒（_shared/mailGuard.ts）：兩種模式都只寄測試信箱，除稽核外不寫任何資料，
+ * 不建確認連結、不接既有 Gmail 信件串。
+ *
  * ⚠ 範本變數不在這裡帶入。變數是在後台把範本載入編輯框時就替換好的，使用者審閱到的
  *    就是真正會寄出的字；若在這裡才替換，等於讓人審閱一份和實際寄出不同的內容。
  */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { applySandbox, decideSandbox, readMailSettings, SANDBOX_SAMPLE_LIMIT } from '../_shared/mailGuard.ts';
 
 const corsHeaders = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 function jsonResponse(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }); }
@@ -71,6 +75,12 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return jsonResponse({ error: 'METHOD_NOT_ALLOWED' }, 405);
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
   let actorId: string | undefined;
+  let sandboxAudit: { purpose: string; targetType: string; targetId: string; forced: boolean } | undefined;
+  const auditSandbox = (count: number, result: 'success' | 'error') => admin.from('audit_log').insert({
+    action: 'mail_sandbox_send', actor_id: actorId ?? null, target_type: sandboxAudit?.targetType, target_id: sandboxAudit?.targetId, result,
+    // 只記用途、封數、是否被強制；不記信箱與內文。
+    detail: JSON.stringify({ purpose: sandboxAudit?.purpose, count, forced: sandboxAudit?.forced }),
+  });
   try {
     const input = await req.json();
     const subject = String(input.subject ?? '').trim();
@@ -90,7 +100,25 @@ Deno.serve(async (req) => {
       const { data: contacts } = await admin.from('contacts').select('id, display_name, primary_email').in('id', contactIds);
       const targets = (contacts ?? []).filter((contact) => contact.primary_email);
       if (!targets.length) return jsonResponse({ error: '選取的對象都沒有信箱，沒有寄出任何一封。' }, 400);
+      const gate = decideSandbox(await readMailSettings(admin), req.headers.get('Origin'), Deno.env.get('PUBLIC_SITE_URL'));
+      if (!gate.ok) return jsonResponse({ error: gate.message, code: gate.code }, 409);
+      if (gate.sandbox) sandboxAudit = { purpose: 'bulk', targetType: 'contact_group', targetId: 'bulk', forced: gate.forced };
       const accessToken = await getGoogleAccessToken();
+
+      if (gate.sandbox) {
+        let count = 0; const errors: { contactId: string; reason: string }[] = [];
+        for (const contact of targets.slice(0, SANDBOX_SAMPLE_LIMIT)) {
+          try {
+            const mail = applySandbox({ to: contact.primary_email, cc, bcc, subject, body }, gate.recipient);
+            await sendViaGmail(accessToken, mail.to, mail.cc, mail.bcc, mail.subject, mail.body);
+            count += 1;
+          } catch (err) {
+            errors.push({ contactId: contact.id, reason: err instanceof Error ? err.message : String(err) });
+          }
+        }
+        await auditSandbox(count, errors.length ? 'error' : 'success');
+        return jsonResponse({ ok: true, sandbox: true, sent: count, failed: errors, ...(targets.length > SANDBOX_SAMPLE_LIMIT ? { note: `共 ${targets.length} 位，只寄 ${SANDBOX_SAMPLE_LIMIT} 封樣本` } : {}) });
+      }
 
       const sent: string[] = []; const failed: { contactId: string; reason: string }[] = [];
       for (const contact of targets) {
@@ -115,10 +143,21 @@ Deno.serve(async (req) => {
     const { data: registration } = await admin.from('registrations').select('id,project_id,email,contact_id,thread_id,session_ids').eq('id', registrationId).maybeSingle();
     if (!registration) return jsonResponse({ error: '找不到報名紀錄' }, 404);
     const caller = await requireProjectAdmin(req, admin, registration.project_id); if (!caller) return jsonResponse({ error: 'FORBIDDEN' }, 403); actorId = caller.userId;
+    const gate = decideSandbox(await readMailSettings(admin), req.headers.get('Origin'), Deno.env.get('PUBLIC_SITE_URL'));
+    if (!gate.ok) return jsonResponse({ error: gate.message, code: gate.code }, 409);
+    if (gate.sandbox) sandboxAudit = { purpose: 'registration_reply', targetType: 'registration', targetId: registration.id, forced: gate.forced };
     const accessToken = await getGoogleAccessToken();
 
     // 信末的確認按鈕（裁決 12）。預設附上；婉拒信一類不需要時由後台取消勾選。
     const attachConfirmButtons = input.attachConfirmButtons !== false;
+
+    // 沙盒到此為止：確認連結、信件串、報名欄位、草稿一律不碰。
+    if (gate.sandbox) {
+      const mail = applySandbox({ to: registration.email, cc, bcc, subject, body: attachConfirmButtons ? `${body}\n\n（正式寄出時這裡會有確認出席按鈕）` : body }, gate.recipient);
+      await sendViaGmail(accessToken, mail.to, mail.cc, mail.bcc, mail.subject, mail.body);
+      await auditSandbox(1, 'success');
+      return jsonResponse({ ok: true, sandbox: true });
+    }
     let finalBody = body;
     let confirmToken: string | undefined;
     if (attachConfirmButtons) {
@@ -166,7 +205,9 @@ Deno.serve(async (req) => {
     return jsonResponse({ ok: true, threadId, gmailMessageId: gmail.id, mailState, followUpDueAt, confirmButtons: attachConfirmButtons });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await admin.from('audit_log').insert({ action: 'gmail_send', actor_id: actorId ?? null, result: 'error', detail: message });
+    // 測試信的稽核不收錯誤原文：Gmail 的訊息可能帶出信箱。
+    if (sandboxAudit) await auditSandbox(0, 'error');
+    else await admin.from('audit_log').insert({ action: 'gmail_send', actor_id: actorId ?? null, result: 'error', detail: message });
     return jsonResponse({ error: message }, 500);
   }
 });

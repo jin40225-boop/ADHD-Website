@@ -108,6 +108,11 @@ export interface AppSettings {
    */
   syncSince?: string;
   updatedAt?: string;
+  /** 寄信沙盒欄位是否已經在資料庫裡；false＝變更檔還沒套用，設定頁不可操作。 */
+  mailSandboxAvailable?: boolean;
+  /** 寄信測試開著：所有信只寄到 `sandboxRecipient`。 */
+  mailSandbox?: boolean;
+  sandboxRecipient?: string;
 }
 
 export interface GmailLabel { id: string; name: string }

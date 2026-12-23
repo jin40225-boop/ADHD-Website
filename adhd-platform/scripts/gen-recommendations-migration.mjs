@@ -1,14 +1,20 @@
 /**
- * 由 src/data/recommendations.json（公開資料）產生推薦資料庫種子 migration。
- * 用法：node scripts/gen-recommendations-migration.mjs
- * 【CLAUDE 專屬】K1 輔助腳本；資料更新後可重跑覆蓋。
+ * 由 supabase/seed/recommendations_20260711.json（公開資料）產生推薦資料庫種子 migration。
+ * 用法：node scripts/gen-recommendations-migration.mjs --i-know-this-overwrites
+ * 【CLAUDE 專屬】K1 輔助腳本。線上資料庫才是正式來源，種子檔停在 2026-07-11，
+ * 所以預設拒絕執行，避免有人順手重跑把線上的新資料蓋回舊版。
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+if (!process.argv.includes('--i-know-this-overwrites')) {
+  console.error('已拒絕執行：重跑會用 2026-07-11 的舊資料蓋掉線上。確定要跑請加 --i-know-this-overwrites。');
+  process.exit(1);
+}
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const data = JSON.parse(readFileSync(resolve(root, 'src/data/recommendations.json'), 'utf8'));
+const data = JSON.parse(readFileSync(resolve(root, 'supabase/seed/recommendations_20260711.json'), 'utf8'));
 
 const q = (s) => (s === undefined || s === null ? 'null' : `'${String(s).replaceAll("'", "''")}'`);
 const arr = (a) =>
@@ -24,7 +30,7 @@ const rows = data.map((r) =>
 
 const sql = `-- ============================================================================
 -- ADHD 專管系統 K1 種子：就醫推薦資料庫 ${data.length} 筆（公開資料）
--- 由 scripts/gen-recommendations-migration.mjs 自 src/data/recommendations.json 產生，勿手改。
+-- 由 scripts/gen-recommendations-migration.mjs 自 supabase/seed/recommendations_20260711.json 產生，勿手改。
 -- ============================================================================
 
 insert into public.recommendations

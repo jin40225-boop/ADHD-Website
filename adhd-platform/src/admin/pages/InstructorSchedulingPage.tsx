@@ -161,7 +161,9 @@ export default function InstructorSchedulingPage() {
     setError(undefined);
     try {
       const result = await invokeSendInstructorInvite(selectedPoll.id);
-      setNotice(`已寄出 ${result.sent} 封講師邀請信。`);
+      setNotice(result.sandbox
+        ? `測試信已寄到測試信箱，報名狀態沒有改變${result.note ? `（${result.note}）` : ''}`
+        : `已寄出 ${result.sent} 封講師邀請信。`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '寄送邀請失敗');
     } finally {

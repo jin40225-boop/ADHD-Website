@@ -52,10 +52,29 @@ npx supabase link --project-ref <project-ref>
 npx supabase migration list --linked
 npx supabase db push
 npx supabase functions deploy send-email
-npx supabase functions deploy calendar-upsert
+npx supabase functions deploy send-email-v2
 npx supabase functions deploy send-instructor-invite
+npx supabase functions deploy team-invite
+npx supabase functions deploy calendar-upsert
 npx supabase functions deploy mcp --no-verify-jwt
 ~~~
+
+`scripts/deploy-supabase-operations.ps1` 也走同一套 CLI 部署（寄信函式共用 `supabase/functions/_shared/`，不能只上傳單一檔案）。它不會套用 `20261223000051`，變更檔仍要用上面的 `db push`。
+
+### 寄信沙盒（20261223000051）的發布順序
+
+1. **先套變更檔**（`db push`；先用 `migration list` 確認沒有其他不該一起套的檔）。
+2. **再部署函式**（`send-email`、`send-email-v2`、`send-instructor-invite`、`team-invite`、`gmail-sync`）。
+3. **最後發布網站**（推 `main`）。
+
+順序反了有兩種後果：
+
+- 函式先上、欄位還沒有：**全部拒寄**。這是刻意的，讀不到設定時寧可不寄。
+- 網站先上、函式還是舊版：畫面顯示「寄信測試中」，**信卻寄給真正的收件人**。所以第 2 步沒有全部成功，不可推 `main`。
+
+**上線驗收**：打開開關，先寄一封，確認測試信箱收到主旨有〔測試〕的信、畫面顯示「測試信已寄到測試信箱」，才算可用。
+
+開關在後台「設定・聯絡人 → 寄信測試」。開著時所有信只寄到測試信箱、不改報名與信件資料、不能邀請新成員；行事曆仍會建真的活動。localhost 與其他網域發出的寄信請求一律當測試處理；同一個 GitHub 帳號的其他 Pages 網站網域相同，會被當成正式站，不可拿來放預覽版。回復時先退回舊版函式，再執行 `supabase/rollback/20261223000051_mail_sandbox.down.sql`。
 
 正式 Functions 需要下列 Supabase secrets：
 

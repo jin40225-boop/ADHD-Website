@@ -28,23 +28,25 @@ if (-not $SkipMigration) {
 }
 
 if (-not $SkipFunctions) {
-  Add-Type -AssemblyName System.Net.Http
-  $client = [System.Net.Http.HttpClient]::new()
-  $client.DefaultRequestHeaders.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $AccessToken)
-  foreach ($slug in @('submit-registration', 'send-email-v2', 'gmail-sync', 'team-invite')) {
-    $path = Join-Path $root "supabase\functions\$slug\index.ts"
-    $form = [System.Net.Http.MultipartFormDataContent]::new()
-    $metadata = @{ entrypoint_path = 'index.ts'; name = $slug; verify_jwt = $true } | ConvertTo-Json -Compress
-    $form.Add([System.Net.Http.StringContent]::new($metadata, [Text.Encoding]::UTF8, 'application/json'), 'metadata')
-    $file = [System.Net.Http.ByteArrayContent]::new([IO.File]::ReadAllBytes($path))
-    $file.Headers.ContentType = [System.Net.Http.Headers.MediaTypeHeaderValue]::new('application/typescript')
-    $form.Add($file, 'file', 'index.ts')
-    $response = $client.PostAsync("https://api.supabase.com/v1/projects/$projectRef/functions/deploy?slug=$slug", $form).GetAwaiter().GetResult()
-    $body = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
-    if (-not $response.IsSuccessStatusCode) { throw "Deploy $slug failed ($($response.StatusCode)): $body" }
-    Write-Host "Deployed $slug"
+  # 用 CLI 部署才會把 ../_shared/ 的共用檔一起打包；只上傳單一 index.ts 會在執行時找不到匯入。
+  # 這幾支都維持 verify_jwt = true（CLI 預設值，config.toml 沒有覆寫它們）。
+  # 寄信函式讀不到寄信測試欄位會全部拒寄，所以變更檔還沒套用就先停在這裡。
+  $columnCheck = @{ query = "select 1 as ok from information_schema.columns where table_schema = 'public' and table_name = 'app_settings' and column_name = 'mail_sandbox'"; read_only = $true } | ConvertTo-Json -Compress
+  $column = Invoke-RestMethod -Headers $headers -ContentType 'application/json' -Uri "https://api.supabase.com/v1/projects/$projectRef/database/query" -Method Post -Body $columnCheck
+  if (-not $column) { throw 'Migration 20261223000051 is not applied yet. Apply it before deploying mail functions.' }
+  $previousToken = $env:SUPABASE_ACCESS_TOKEN
+  $env:SUPABASE_ACCESS_TOKEN = $AccessToken
+  Push-Location $root
+  try {
+    foreach ($slug in @('submit-registration', 'send-email', 'send-email-v2', 'send-instructor-invite', 'gmail-sync', 'team-invite')) {
+      npx --yes supabase functions deploy $slug --project-ref $projectRef
+      if ($LASTEXITCODE -ne 0) { throw "Deploy $slug failed (exit $LASTEXITCODE)." }
+      Write-Host "Deployed $slug"
+    }
+  } finally {
+    Pop-Location
+    $env:SUPABASE_ACCESS_TOKEN = $previousToken
   }
-  $client.Dispose()
 }
 
 Write-Host "Supabase operations deployment complete for $projectRef."

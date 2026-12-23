@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { SessionSlot, SessionStatus } from '@contracts/types';
+import { sessionPhase } from '@/lib/sessionPhase';
 import { toLocalInput } from './RegistrationTable';
 
 export const SESSION_STATUS_TEXT: Record<SessionStatus, string> = { open: '開放中', full: '額滿', closed: '未上架', done: '已完成', cancelled: '已取消' };
@@ -73,6 +74,7 @@ export function SessionTable({ sessions, handlers }: { sessions: SessionSlot[]; 
       <tbody>{sessions.map((session) => {
         const busy = busyId === session.id;
         const locked = LOCKED_STATUSES.includes(session.status);
+        const expired = sessionPhase(session, new Date()) === 'needsClosing';
         return <tr key={session.id} className={busy ? 'ops-row--busy' : undefined}>
           {/* 同一個月可以有好幾場標題一模一樣的場次（親職 9:00／10:00／11:00 三場）。
               時間必須跟著標題走，而不是躲在後面兩個淡色欄位裡——只靠那個，改名額就會改到別列。 */}
@@ -88,11 +90,12 @@ export function SessionTable({ sessions, handlers }: { sessions: SessionSlot[]; 
             type="datetime-local" className="ops-cell-datetime" value={toLocalInput(session.registrationDeadline)} disabled={busy}
             onChange={(e) => onDeadline(session, e.target.value || undefined)}
           /></td>
-          <td><span className={`ops-status ops-status--${SESSION_STATUS_TONE[session.status]}`}>{SESSION_STATUS_TEXT[session.status]}</span></td>
-          <td>{locked ? <span className="ops-cell-muted">—</span> : <label className="ops-switch">
-            <input type="checkbox" checked={session.status !== 'closed'} disabled={busy} onChange={(e) => onPublish(session, e.target.checked)} />
-            <span className="ops-switch-slider" />
-          </label>}</td>
+          <td><span className={`ops-status ops-status--${expired ? 'orange' : SESSION_STATUS_TONE[session.status]}`}>{expired ? '已過期，待結案' : SESSION_STATUS_TEXT[session.status]}</span></td>
+          <td>{locked ? <span className="ops-cell-muted">—</span> : <label className="ops-switch" title={expired ? '場次時間已過。請點服務線名稱，把狀態改成「已完成」或「已取消」。' : undefined}>
+            <input type="checkbox" checked={session.status !== 'closed'} disabled={busy || expired} onChange={(e) => onPublish(session, e.target.checked)} />
+            {/* 停用樣式預設是「處理中」游標；過期鎖住不是在等，要分開。 */}
+            <span className="ops-switch-slider" style={expired ? { cursor: 'not-allowed' } : undefined} />
+          </label>}{expired ? <><br /><span className="ops-cell-muted">已過期，不能上下架</span></> : null}</td>
         </tr>;
       })}</tbody>
     </table>

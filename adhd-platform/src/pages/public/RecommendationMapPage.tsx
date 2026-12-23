@@ -2,9 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, MapPin, CheckCircle2, ExternalLink, PlusCircle, ChevronDown, ChevronUp } from 'lucide-react';
 import type { Recommendation } from '@contracts/types';
-import { ApiError, getPublicRecommendations } from '../../lib/api';
-import recommendationsData from '../../data/recommendations.json';
-
+import { getPublicRecommendations } from '../../lib/api';
 
 const CATEGORY_LABELS: Record<string, string> = {
   all: '全部類型',
@@ -148,8 +146,10 @@ function groupByInstitution(items: Recommendation[]): InstitutionGroup[] {
 }
 
 export default function RecommendationMapPage() {
-  const [recommendations, setRecommendations] = useState<Recommendation[]>(recommendationsData as Recommendation[]);
-  const [sourceLabel, setSourceLabel] = useState('內建備份（2026-07-11）');
+  const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
+  // 起始就是讀取中：資料回來之前不可先閃「找不到資料」。
+  const [loadState, setLoadState] = useState<'loading' | 'error' | 'ready'>('loading');
+  const [attempt, setAttempt] = useState(0);
   const [selectedRegion, setSelectedRegion] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [selectedAudience, setSelectedAudience] = useState<string>('all');
@@ -159,20 +159,18 @@ export default function RecommendationMapPage() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      setLoadState('loading');
       try {
         const rows = await getPublicRecommendations();
-        if (!cancelled && rows.length > 0) {
-          setRecommendations(rows);
-          setSourceLabel('線上資料庫');
-        }
-      } catch (err) {
-        if (!cancelled && !(err instanceof ApiError && err.code === 'NOT_READY')) {
-          setSourceLabel('內建備份（線上同步暫時失敗）');
-        }
+        if (cancelled) return;
+        setRecommendations(rows);
+        setLoadState('ready');
+      } catch {
+        if (!cancelled) setLoadState('error');
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [attempt]);
 
   const regions = useMemo(() => {
     const set = new Set(recommendations.map(r => r.region));
@@ -234,206 +232,225 @@ export default function RecommendationMapPage() {
           </Link>
         </div>
 
-        {/* Filter Bar */}
-        <div className="bg-white border-2 border-brown rounded-2xl p-6 shadow-warm space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            {/* Search Box */}
-            <div className="md:col-span-2 relative">
-              <Search className="w-5 h-5 text-brown/50 absolute left-3 top-3.5" />
-              <input
-                type="text"
-                placeholder="搜尋醫院名稱、醫師姓名或經驗關鍵字..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 bg-cream border-2 border-brown rounded-xl font-medium focus:outline-none focus:ring-2 focus:ring-teal"
-              />
-            </div>
-
-            {/* Region Select */}
-            <div>
-              <select
-                value={selectedRegion}
-                onChange={e => setSelectedRegion(e.target.value)}
-                className="w-full px-4 py-2.5 bg-cream border-2 border-brown rounded-xl font-medium focus:outline-none focus:ring-2 focus:ring-teal"
+        {loadState !== 'ready' || recommendations.length === 0 ? (
+          <div role="status" className="bg-white border-2 border-brown rounded-2xl p-12 text-center shadow-warm">
+            <p className="text-lg font-bold">
+              {loadState === 'loading' ? '資料讀取中…' : loadState === 'error' ? '推薦資料暫時讀不到，請稍後再試。' : '目前還沒有推薦資料'}
+            </p>
+            {loadState === 'error' && (
+              <button
+                type="button"
+                onClick={() => setAttempt(n => n + 1)}
+                className="mt-4 inline-flex items-center gap-2 bg-white border-2 border-brown px-6 py-3 rounded-2xl font-bold shadow-warm-sm hover:translate-y-[-2px] hover:shadow-warm transition-all"
               >
-                <option value="all">全地區選擇</option>
-                {regions.filter(r => r !== 'all').map(reg => (
-                  <option key={reg} value={reg}>{reg}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Audience Select */}
-            <div>
-              <select
-                value={selectedAudience}
-                onChange={e => setSelectedAudience(e.target.value)}
-                className="w-full px-4 py-2.5 bg-cream border-2 border-brown rounded-xl font-medium focus:outline-none focus:ring-2 focus:ring-teal"
-              >
-                {Object.entries(AUDIENCE_LABELS).map(([key, label]) => (
-                  <option key={key} value={key}>{label}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Category Tabs */}
-          <div className="flex flex-wrap gap-2 pt-2 border-t border-brown/10">
-            {Object.entries(CATEGORY_LABELS).map(([key, label]) => {
-              const active = selectedCategory === key;
-              return (
-                <button
-                  key={key}
-                  onClick={() => setSelectedCategory(key)}
-                  className={`px-4 py-1.5 rounded-xl text-sm font-bold border-2 border-brown transition-all ${
-                    active
-                      ? 'bg-base-yellow shadow-warm-sm translate-y-[-1px]'
-                      : 'bg-white hover:bg-cream'
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Results count */}
-        <div className="flex flex-wrap justify-between items-center gap-2 text-sm font-bold">
-          <span>
-            符合條件推薦紀錄：共 {filtered.length} 筆，彙整為 {groups.length} 家機構
-            {groups.length > shownGroups.length && (
-              <span className="font-medium text-brown/70">
-                （目前顯示前 {shownGroups.length} 家 / {shownCount} 筆）
-              </span>
+                重新讀取
+              </button>
             )}
-          </span>
-          <span className="text-brown/70">資料來源：{sourceLabel}</span>
-        </div>
-
-        {/* Cards Grid */}
-        {filtered.length === 0 ? (
-          <div className="bg-white border-2 border-brown rounded-2xl p-12 text-center shadow-warm">
-            <p className="text-lg font-bold">沒有符合搜尋條件的推薦資料</p>
-            <p className="text-sm text-brown/70 mt-1">建議放寬篩選條件或清除搜尋關鍵字</p>
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-              {shownGroups.map(group => {
-                const displayName = stableNames.get(group.key) ?? group.displayName;
-                return (
-                <div
-                  key={group.key}
-                  className="bg-white border-2 border-brown rounded-2xl p-6 shadow-warm space-y-4 hover:translate-y-[-2px] transition-all"
-                >
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="inline-flex items-center gap-1 bg-teal/30 border border-brown text-xs font-bold px-2.5 py-0.5 rounded-md">
-                        <MapPin className="w-3 h-3" />
-                        {group.region}
-                      </span>
-                      {group.items.length > 1 && (
-                        <span className="bg-base-yellow border border-brown text-xs font-bold px-2.5 py-0.5 rounded-md">
-                          {group.items.length} 則推薦
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="text-xl font-extrabold text-brown">{displayName}</h3>
-                  </div>
-
-                  <div className="divide-y divide-brown/10">
-                    {group.items.map(item => {
-                      const isExpanded = expandedId === item.id;
-                      const experience = (item.experience || '').replace(/　/g, ' ').trim();
-                      const isShort = experience.length <= SHORT_EXPERIENCE_LIMIT;
-                      const variantName = (item.hospital || '').trim();
-                      const showVariant = variantName !== '' && variantName !== displayName;
-                      return (
-                        <div key={item.id} className="py-3 first:pt-0 last:pb-0 space-y-2">
-                          <div className="flex justify-between items-start gap-2">
-                            <div>
-                              <p className="text-base font-bold text-highlight">
-                                {item.doctorOrName || '醫療/諮商團隊'}
-                              </p>
-                              {showVariant && (
-                                <p className="text-xs text-brown/60 mt-0.5">登錄名稱：{variantName}</p>
-                              )}
-                            </div>
-                            {item.verified && (
-                              <span className="shrink-0 inline-flex items-center gap-1 text-xs font-bold text-line-green bg-[#F0FDF4] px-2 py-0.5 rounded border border-line-green">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                家長認證
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap gap-1.5">
-                            <span className="bg-accent-orange/40 border border-brown text-xs font-bold px-2.5 py-0.5 rounded-md">
-                              {CATEGORY_LABELS[item.category] || item.category}
-                            </span>
-                            <span className="bg-pink/30 border border-brown text-xs font-bold px-2.5 py-0.5 rounded-md">
-                              {AUDIENCE_LABELS[item.audience] || item.audience}
-                            </span>
-                          </div>
-
-                          {experience === '' ? (
-                            <p className="text-sm text-brown/60 italic">僅推薦未附說明</p>
-                          ) : isShort ? (
-                            <p className="text-sm leading-relaxed text-brown/90">{experience}</p>
-                          ) : (
-                            <div className="bg-cream border border-brown/20 rounded-xl p-4 text-sm leading-relaxed">
-                              <p className={isExpanded ? '' : 'line-clamp-4'}>{item.experience}</p>
-                              {experience.length > 100 && (
-                                <button
-                                  onClick={() => setExpandedId(isExpanded ? null : item.id)}
-                                  className="inline-flex items-center gap-1 text-xs font-bold text-highlight mt-2 hover:underline"
-                                >
-                                  {isExpanded ? (
-                                    <>
-                                      收合經驗 <ChevronUp className="w-3.5 h-3.5" />
-                                    </>
-                                  ) : (
-                                    <>
-                                      展開閱讀完整經驗 <ChevronDown className="w-3.5 h-3.5" />
-                                    </>
-                                  )}
-                                </button>
-                              )}
-                            </div>
-                          )}
-
-                          <div className="flex justify-between items-center gap-2 text-xs text-brown/70 font-medium">
-                            <span>推薦人：{item.recommender || '社群夥伴'}</span>
-                            {item.urls && item.urls.length > 0 && (
-                              <a
-                                href={item.urls[0]}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-brown font-bold hover:text-highlight"
-                              >
-                                相關網址 <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+            {/* Filter Bar */}
+            <div className="bg-white border-2 border-brown rounded-2xl p-6 shadow-warm space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                {/* Search Box */}
+                <div className="md:col-span-2 relative">
+                  <Search className="w-5 h-5 text-brown/50 absolute left-3 top-3.5" />
+                  <input
+                    type="text"
+                    placeholder="搜尋醫院名稱、醫師姓名或經驗關鍵字..."
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    className="w-full pl-10 pr-4 py-2.5 bg-cream border-2 border-brown rounded-xl font-medium focus:outline-none focus:ring-2 focus:ring-teal"
+                  />
                 </div>
-                );
-              })}
+
+                {/* Region Select */}
+                <div>
+                  <select
+                    value={selectedRegion}
+                    onChange={e => setSelectedRegion(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-cream border-2 border-brown rounded-xl font-medium focus:outline-none focus:ring-2 focus:ring-teal"
+                  >
+                    <option value="all">全地區選擇</option>
+                    {regions.filter(r => r !== 'all').map(reg => (
+                      <option key={reg} value={reg}>{reg}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Audience Select */}
+                <div>
+                  <select
+                    value={selectedAudience}
+                    onChange={e => setSelectedAudience(e.target.value)}
+                    className="w-full px-4 py-2.5 bg-cream border-2 border-brown rounded-xl font-medium focus:outline-none focus:ring-2 focus:ring-teal"
+                  >
+                    {Object.entries(AUDIENCE_LABELS).map(([key, label]) => (
+                      <option key={key} value={key}>{label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Category Tabs */}
+              <div className="flex flex-wrap gap-2 pt-2 border-t border-brown/10">
+                {Object.entries(CATEGORY_LABELS).map(([key, label]) => {
+                  const active = selectedCategory === key;
+                  return (
+                    <button
+                      key={key}
+                      onClick={() => setSelectedCategory(key)}
+                      className={`px-4 py-1.5 rounded-xl text-sm font-bold border-2 border-brown transition-all ${
+                        active
+                          ? 'bg-base-yellow shadow-warm-sm translate-y-[-1px]'
+                          : 'bg-white hover:bg-cream'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {groups.length > shownGroups.length && (
-              <div className="flex justify-center">
-                <button
-                  onClick={() => setVisibleGroups(n => n + GROUP_PAGE_SIZE)}
-                  className="inline-flex items-center gap-2 bg-white border-2 border-brown px-6 py-3 rounded-2xl font-bold shadow-warm-sm hover:translate-y-[-2px] hover:shadow-warm transition-all"
-                >
-                  載入更多（還有 {groups.length - shownGroups.length} 家機構 / {filtered.length - shownCount} 筆推薦）
-                </button>
+            {/* Results count */}
+            <div className="flex flex-wrap justify-between items-center gap-2 text-sm font-bold">
+              <span>
+                符合條件推薦紀錄：共 {filtered.length} 筆，彙整為 {groups.length} 家機構
+                {groups.length > shownGroups.length && (
+                  <span className="font-medium text-brown/70">
+                    （目前顯示前 {shownGroups.length} 家 / {shownCount} 筆）
+                  </span>
+                )}
+              </span>
+              <span className="text-brown/70">資料來源：線上資料庫</span>
+            </div>
+
+            {/* Cards Grid */}
+            {filtered.length === 0 ? (
+              <div className="bg-white border-2 border-brown rounded-2xl p-12 text-center shadow-warm">
+                <p className="text-lg font-bold">沒有符合搜尋條件的推薦資料</p>
+                <p className="text-sm text-brown/70 mt-1">建議放寬篩選條件或清除搜尋關鍵字</p>
               </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+                  {shownGroups.map(group => {
+                    const displayName = stableNames.get(group.key) ?? group.displayName;
+                    return (
+                    <div
+                      key={group.key}
+                      className="bg-white border-2 border-brown rounded-2xl p-6 shadow-warm space-y-4 hover:translate-y-[-2px] transition-all"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 bg-teal/30 border border-brown text-xs font-bold px-2.5 py-0.5 rounded-md">
+                            <MapPin className="w-3 h-3" />
+                            {group.region}
+                          </span>
+                          {group.items.length > 1 && (
+                            <span className="bg-base-yellow border border-brown text-xs font-bold px-2.5 py-0.5 rounded-md">
+                              {group.items.length} 則推薦
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-xl font-extrabold text-brown">{displayName}</h3>
+                      </div>
+
+                      <div className="divide-y divide-brown/10">
+                        {group.items.map(item => {
+                          const isExpanded = expandedId === item.id;
+                          const experience = (item.experience || '').replace(/　/g, ' ').trim();
+                          const isShort = experience.length <= SHORT_EXPERIENCE_LIMIT;
+                          const variantName = (item.hospital || '').trim();
+                          const showVariant = variantName !== '' && variantName !== displayName;
+                          return (
+                            <div key={item.id} className="py-3 first:pt-0 last:pb-0 space-y-2">
+                              <div className="flex justify-between items-start gap-2">
+                                <div>
+                                  <p className="text-base font-bold text-highlight">
+                                    {item.doctorOrName || '醫療/諮商團隊'}
+                                  </p>
+                                  {showVariant && (
+                                    <p className="text-xs text-brown/60 mt-0.5">登錄名稱：{variantName}</p>
+                                  )}
+                                </div>
+                                {item.verified && (
+                                  <span className="shrink-0 inline-flex items-center gap-1 text-xs font-bold text-line-green bg-[#F0FDF4] px-2 py-0.5 rounded border border-line-green">
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    家長認證
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap gap-1.5">
+                                <span className="bg-accent-orange/40 border border-brown text-xs font-bold px-2.5 py-0.5 rounded-md">
+                                  {CATEGORY_LABELS[item.category] || item.category}
+                                </span>
+                                <span className="bg-pink/30 border border-brown text-xs font-bold px-2.5 py-0.5 rounded-md">
+                                  {AUDIENCE_LABELS[item.audience] || item.audience}
+                                </span>
+                              </div>
+
+                              {experience === '' ? (
+                                <p className="text-sm text-brown/60 italic">僅推薦未附說明</p>
+                              ) : isShort ? (
+                                <p className="text-sm leading-relaxed text-brown/90">{experience}</p>
+                              ) : (
+                                <div className="bg-cream border border-brown/20 rounded-xl p-4 text-sm leading-relaxed">
+                                  <p className={isExpanded ? '' : 'line-clamp-4'}>{item.experience}</p>
+                                  {experience.length > 100 && (
+                                    <button
+                                      onClick={() => setExpandedId(isExpanded ? null : item.id)}
+                                      className="inline-flex items-center gap-1 text-xs font-bold text-highlight mt-2 hover:underline"
+                                    >
+                                      {isExpanded ? (
+                                        <>
+                                          收合經驗 <ChevronUp className="w-3.5 h-3.5" />
+                                        </>
+                                      ) : (
+                                        <>
+                                          展開閱讀完整經驗 <ChevronDown className="w-3.5 h-3.5" />
+                                        </>
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+
+                              <div className="flex justify-between items-center gap-2 text-xs text-brown/70 font-medium">
+                                <span>推薦人：{item.recommender || '社群夥伴'}</span>
+                                {item.urls && item.urls.length > 0 && (
+                                  <a
+                                    href={item.urls[0]}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-brown font-bold hover:text-highlight"
+                                  >
+                                    相關網址 <ExternalLink className="w-3.5 h-3.5" />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    );
+                  })}
+                </div>
+
+                {groups.length > shownGroups.length && (
+                  <div className="flex justify-center">
+                    <button
+                      onClick={() => setVisibleGroups(n => n + GROUP_PAGE_SIZE)}
+                      className="inline-flex items-center gap-2 bg-white border-2 border-brown px-6 py-3 rounded-2xl font-bold shadow-warm-sm hover:translate-y-[-2px] hover:shadow-warm transition-all"
+                    >
+                      載入更多（還有 {groups.length - shownGroups.length} 家機構 / {filtered.length - shownCount} 筆推薦）
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </>
         )}

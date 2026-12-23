@@ -659,6 +659,21 @@ async function invokeFunction<T>(name: string, body: Record<string, unknown>): P
   return data as T;
 }
 
+/**
+ * 寄信專用。開關開著、函式卻沒回報「這是測試信」，代表線上還是不認得開關的舊函式，
+ * 信已經寄給真正的收件人——這時絕不能顯示成功，要讓人立刻停手。
+ */
+async function invokeMailFunction<T extends { sandbox?: boolean }>(name: string, body: Record<string, unknown>): Promise<T> {
+  const result = await invokeFunction<T>(name, body);
+  if (!result.sandbox) {
+    const { data } = await db().from('app_settings').select('*').maybeSingle();
+    if ((data as { mail_sandbox?: boolean } | null)?.mail_sandbox) {
+      throw new ApiError('注意：寄信測試開著，但這封信已經寄給真正的收件人。寄信程式還沒更新，請先不要再寄。', 'QUERY');
+    }
+  }
+  return result;
+}
+
 /** 寄出報名回覆信（Gmail Edge Function）。寄出即推進信件狀態機並勾起「已寄信提醒」。 */
 export async function invokeSendEmail(input: {
   registrationId: string;
@@ -671,8 +686,8 @@ export async function invokeSendEmail(input: {
   attachConfirmButtons?: boolean;
   /** 催覆信：寄出後狀態轉「已催覆」而非「等待回覆」。 */
   isFollowUp?: boolean;
-}): Promise<{ ok: boolean; threadId?: string; mailState?: string; followUpDueAt?: string }> {
-  return invokeFunction('send-email-v2', input);
+}): Promise<{ ok: boolean; threadId?: string; mailState?: string; followUpDueAt?: string; sandbox?: boolean }> {
+  return invokeMailFunction('send-email-v2', input);
 }
 
 /** 群發：同一封信寄給多個聯絡人，各自建立信件串。不附出席確認按鈕、不動報名狀態。 */
@@ -682,8 +697,8 @@ export async function invokeBulkEmail(input: {
   body: string;
   cc?: string[];
   bcc?: string[];
-}): Promise<{ ok: boolean; sent: number; failed: { contactId: string; reason: string }[] }> {
-  return invokeFunction('send-email-v2', input);
+}): Promise<{ ok: boolean; sent: number; failed: { contactId: string; reason: string }[]; sandbox?: boolean; note?: string }> {
+  return invokeMailFunction('send-email-v2', input);
 }
 
 /**
@@ -708,6 +723,6 @@ export async function invokeCalendarUpsert(sessionId: string): Promise<{ ok: boo
 }
 
 /** 寄送講師時段邀請（Gmail Edge Function）。 */
-export async function invokeSendInstructorInvite(pollId: string): Promise<{ ok: boolean; sent: number }> {
-  return invokeFunction('send-instructor-invite', { pollId });
+export async function invokeSendInstructorInvite(pollId: string): Promise<{ ok: boolean; sent: number; sandbox?: boolean; note?: string }> {
+  return invokeMailFunction('send-instructor-invite', { pollId });
 }

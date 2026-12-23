@@ -1,5 +1,6 @@
 /** 寄送講師時段邀請；收件人與 Google 憑證都只在 Edge Function 內處理。 */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { applySandbox, decideSandbox, readMailSettings, SANDBOX_SAMPLE_LIMIT } from '../_shared/mailGuard.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -115,6 +116,7 @@ Deno.serve(async (req) => {
 
   let actorId: string | undefined;
   let pollId: string | undefined;
+  let sandboxForced: boolean | undefined;
   try {
     ({ pollId } = await req.json());
     if (!pollId) return jsonResponse({ error: 'BAD_REQUEST：pollId 必填' }, 400);
@@ -144,19 +146,29 @@ Deno.serve(async (req) => {
       .replace(/\/?$/, '/');
     const responseUrl = `${siteUrl}instructor/availability?poll=${encodeURIComponent(poll.id)}`;
     const slots = (poll.candidate_slots as CandidateSlot[]) ?? [];
+    const gate = decideSandbox(await readMailSettings(admin), req.headers.get('Origin'), Deno.env.get('PUBLIC_SITE_URL'));
+    if (!gate.ok) return jsonResponse({ error: gate.message, code: gate.code }, 409);
+    if (gate.sandbox) sandboxForced = gate.forced;
     const accessToken = await getGoogleAccessToken();
 
-    const results = await Promise.all(profiles.map(async (profile) => {
-      const subject = '請回覆 ADHD 專案講師候選時段';
-      const body = inviteBody(profile.display_name, slots, responseUrl);
+    const recipients = gate.sandbox ? profiles.slice(0, SANDBOX_SAMPLE_LIMIT) : profiles;
+    const results = await Promise.all(recipients.map(async (profile) => {
+      const original = {
+        to: profile.email as string,
+        cc: [],
+        bcc: [],
+        subject: '請回覆 ADHD 專案講師候選時段',
+        body: inviteBody(profile.display_name, slots, responseUrl),
+      };
+      const mail = gate.sandbox ? applySandbox(original, gate.recipient) : original;
       const raw = [
-        `To: ${profile.email}`,
-        `Subject: =?UTF-8?B?${b64(subject)}?=`,
+        `To: ${mail.to}`,
+        `Subject: =?UTF-8?B?${b64(mail.subject)}?=`,
         'MIME-Version: 1.0',
         'Content-Type: text/plain; charset="UTF-8"',
         'Content-Transfer-Encoding: base64',
         '',
-        b64(body),
+        b64(mail.body),
       ].join('\r\n');
       const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
         method: 'POST',
@@ -175,28 +187,38 @@ Deno.serve(async (req) => {
 
     const failures = results.filter((result) => !result.ok);
     await admin.from('audit_log').insert({
-      action: 'instructor_invite_send',
+      action: gate.sandbox ? 'mail_sandbox_send' : 'instructor_invite_send',
       actor_id: actorId,
       target_type: 'availability_poll',
       target_id: poll.id,
       result: failures.length ? 'error' : 'success',
-      detail: failures.length
-        ? `sent=${results.length - failures.length}; failed=${failures.length}; ids=${failures.map((item) => item.id).join(',')}`
-        : `sent=${results.length}`,
+      detail: gate.sandbox
+        ? JSON.stringify({ purpose: 'instructor_invite', count: results.length - failures.length, forced: gate.forced })
+        : failures.length
+          ? `sent=${results.length - failures.length}; failed=${failures.length}; ids=${failures.map((item) => item.id).join(',')}`
+          : `sent=${results.length}`,
     });
 
     if (failures.length) {
       return jsonResponse({ error: '部分邀請寄送失敗', sent: results.length - failures.length }, 502);
     }
-    return jsonResponse({ ok: true, sent: results.length });
+    return jsonResponse({
+      ok: true,
+      sent: results.length,
+      ...(gate.sandbox ? { sandbox: true } : {}),
+      ...(recipients.length < profiles.length ? { note: `共 ${profiles.length} 位，只寄 ${recipients.length} 封樣本` } : {}),
+    });
   } catch (error) {
     await admin.from('audit_log').insert({
-      action: 'instructor_invite_send',
+      action: sandboxForced === undefined ? 'instructor_invite_send' : 'mail_sandbox_send',
       actor_id: actorId ?? null,
       target_type: 'availability_poll',
       target_id: pollId ?? null,
       result: 'error',
-      detail: error instanceof Error ? error.message : String(error),
+      // 測試信的稽核不收錯誤原文：Gmail 的訊息可能帶出信箱。
+      detail: sandboxForced === undefined
+        ? (error instanceof Error ? error.message : String(error))
+        : JSON.stringify({ purpose: 'instructor_invite', count: 0, forced: sandboxForced }),
     });
     return jsonResponse({ error: error instanceof Error ? error.message : 'UNKNOWN_ERROR' }, 500);
   }

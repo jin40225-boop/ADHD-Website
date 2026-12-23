@@ -65,7 +65,7 @@ for (const file of publicSourceFiles) {
 }
 
 const integrationRequirements = [
-  ['src/pages/public/RecommendationMapPage.tsx', ['getPublicRecommendations', '內建備份（2026-07-11）']],
+  ['src/pages/public/RecommendationMapPage.tsx', ['getPublicRecommendations']],
   ['src/admin/pages/RecommendationsPage.tsx', ['adminSaveRecommendation', 'getPublicRecommendations']],
   ['src/admin/pages/TemplatesPage.tsx', ['adminSaveEmailTemplate', 'adminDeleteEmailTemplate']],
   ['src/admin/pages/CasesOperationsPage.tsx', ['listOperationalCases', 'saveServiceRecord']],
@@ -80,6 +80,30 @@ for (const [relativePath, markers] of integrationRequirements) {
   for (const marker of markers) {
     if (!content.includes(marker)) failures.push(`${relativePath} 缺少資料接線 ${marker}`);
   }
+}
+
+// 推薦頁不可再內建名單：線上撤下的內容，會從備份裡又冒出來。
+if (readFileSync(resolve(root, 'src/pages/public/RecommendationMapPage.tsx'), 'utf8').includes('內建備份')) {
+  failures.push('RecommendationMapPage.tsx 又出現內建備份字樣');
+}
+
+// 建置產物也掃一次：不管從哪個檔案 import 回去，種子檔的經驗文字都不該進到瀏覽器。
+// 取第一段夠長、且不含會被 JS 跳脫之字元的文字當指紋；太短的經驗（如「很推薦」）沒有辨識度，不比。
+const seed = JSON.parse(readFileSync(resolve(root, 'supabase/seed/recommendations_20260711.json'), 'utf8'));
+const fingerprints = seed.flatMap((item) => {
+  const segment = (item.experience ?? '').split(/[\s"'`\\$<>&]+/).find((part) => part.length >= 10);
+  return segment ? [{ id: item.id, text: segment.slice(0, 16) }] : [];
+});
+if (!fingerprints.length) failures.push('種子檔取不出任何可比對的經驗文字');
+const bundles = collectFiles(dist).filter((file) => file.endsWith('.js'));
+if (!bundles.length) failures.push('dist 內沒有任何 js 可檢查');
+for (const file of bundles) {
+  const raw = readFileSync(file, 'utf8');
+  // JS 可能把中文寫成 \uXXXX 或 \u{XXXXX}，原文與還原後兩種寫法都比。
+  const decoded = raw.replace(/\\u\{([0-9a-fA-F]+)\}|\\u([0-9a-fA-F]{4})/g, (_, long, short) => String.fromCodePoint(parseInt(long ?? short, 16)));
+  const hit = fingerprints.find(({ text }) => raw.includes(text) || decoded.includes(text));
+  // 只印檔名與資料 id，不把經驗內容印進部署紀錄。
+  if (hit) failures.push(`${file} 含種子檔的經驗文字（${hit.id}）`);
 }
 
 const staleIntegrationCopy = collectFiles(resolve(root, 'src'))
