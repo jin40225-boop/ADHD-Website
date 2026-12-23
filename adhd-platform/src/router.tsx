@@ -107,5 +107,5 @@ const router = createBrowserRouter([
 export default function AppRouter() {
   // 撐到這裡就代表這一版載入成功了，把「已自動重載過」的旗標清掉——下一次部署才有機會再救一次。
   useEffect(() => { clearStaleChunkFlag(); }, []);
-  return <RouterProvider router={router} future={{ v7_startTransition: true }} />;
+  return <RouterProvider router={router} />;
 }
