@@ -48,6 +48,8 @@ contracts/types.ts 與 src/styles/tokens.css 是跨模組契約，修改時必�
 GPT/MCP endpoint、ChatGPT 連接步驟與不可跨越的資料邊界見 `docs/GPT_SITES_INTEGRATION.md`。
 Supabase migrations 與 Edge Functions 不會由 GitHub Pages workflow 自動部署；正式發布步驟與外部驗證清單見 `DEPLOY.md`。
 
+活動通知、親職諮詢行前文書與宣傳素材的作業基準、判斷紀錄及可重用檢查模板，見 [`docs/activity-communications/README.md`](docs/activity-communications/README.md)。該文件是作業規格，不代表排程或對外寄送已經在網站程式中自動執行。
+
 ## 驗收底線
 
 每次修改至少完成：
