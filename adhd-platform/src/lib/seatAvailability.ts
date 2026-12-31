@@ -52,6 +52,12 @@ export function seatAvailability(
 }
 
 /** 只想知道「收不收」時用這個，語意比 `.accepted` 直白。 */
+/** 親職只收一組。狀態與計數不一致時先停止收件，避免前台承諾不存在的名額。 */
+export function parentSlots(slots:SessionSlot[]):SessionSlot[]{
+  return slots.map(s=>({...s,allowWaitlist:false,
+    status:s.status==='open' && (s.capacity!==1 || s.bookedCount!==0)?'full':s.status}));
+}
+
 export function canRegister(
   session: Pick<SessionSlot, 'status' | 'capacity' | 'bookedCount' | 'allowWaitlist'>,
   seatPolicy: SeatPolicy | undefined,

@@ -699,16 +699,16 @@ requireText('src/components/RegisterCta.tsx', [
     throw new Error('RegisterCta.tsx disables the button; a full session list must never block the registration path.');
   }
 }
-// 正式受理的服務保留共用報名入口。預告不可呈現報名按鈕，舊網址需能到達說明頁。
+// 正式受理的服務保留共用報名入口。正式報名入口只讀公開時段，無名額或政策錯誤時停止受理。
 requireText('src/pages/public/NavigatorConsultPage.tsx',['<Navigate replace to="/"']);
 requireText('src/router.tsx',[`'navigator/register', element: <Navigate replace to="/"`]);
 for (const [name,slug] of [['ParentConsultPage','parent'],['PeerGroupPage','peer-group']]) {
   const path = 'src/pages/public/'+name+'.tsx';
   requireText(path,['<Schedule116 service="'+slug+'"']);
-  requireText('src/router.tsx',["'"+slug+"/register', element: <Navigate replace to=\"/"+slug+"\""]);
-  if (/RegisterCta|\/register|AboutFounder|ActivityCarousel/.test(withoutComments(read(path)))) throw Error(path+' 預告不可混入舊報名或具名宣傳');
+  requireText('src/router.tsx',["'"+slug+"/register', element: <RegisterPage key=\""+slug+"\" slug=\""+slug+"\""]);
+  if (/RegisterCta|\/register|AboutFounder|ActivityCarousel/.test(withoutComments(read(path)))) throw Error(path+' 活動說明不可混入舊報名或具名宣傳');
 }
-requireText('src/components/ServiceYear.tsx',['尚未開放報名','Asia/Taipei','2027-01-10','2027-02-13','2027-03-14','免責聲明','非諮商或醫療']);
+requireText('src/components/ServiceYear.tsx',['getUpcomingSessions','slots.some(open)','p.seatPolicy!==policy','registrationDeadline','Asia/Taipei','免責聲明','非諮商或醫療']);
 for(const file of ['src/components/ServiceYear.tsx','src/pages/public/HomePage.tsx','src/routes/PublicLayout.tsx','src/components/JourneyIntegrationHero.tsx']){
  if (/meet\.google\.com|\/navigator|\/(parent|peer-group)\/register|心理師導航|親職指導/.test(withoutComments(read(file)))) throw Error(file+' 含停用服務、舊報名入口或會議網址');
 }
@@ -1017,3 +1017,9 @@ requireText('src/routes/RegisterPage.tsx', ['submittedMessage(slug)']);
   if (/審核|錄取|直接/.test(say('co-host'))) throw new Error('分不出類型時只能說已收到');
 }
 console.log('寄信對象與報名完成說明 checks passed.');
+
+requireText('src/routes/RegisterPage.tsx',['PeerTimePicker','parentSlots','submitRegistration','送出明細','系統不會立即寄出收件信']);
+requireText('src/admin/operations/api.ts',["rpc('admin_review_parent'"]);
+for (const path of ['src/routes/RegisterPage.tsx','src/components/ServiceYear.tsx']) {
+  if (/example[.]invalid|local-parent-review|VITE_LOCAL_PREVIEW|模擬送出|send-email/.test(read(path))) throw Error('正式報名不得包含演練或寄信入口');
+}

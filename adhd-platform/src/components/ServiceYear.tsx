@@ -1,22 +1,62 @@
+import { useEffect, useState } from 'react';
+import { getProjectBySlug, getUpcomingSessions } from '@/lib/api';
+import { canRegister, parentSlots } from '@/lib/seatAvailability';
+import type { SessionSlot } from '@contracts/types';
 import { Link } from 'react-router-dom';
 import './service-year.css';
 
-const days = [['2027-01-10','1 月 10 日（日）'],['2027-02-13','2 月 13 日（六）'],['2027-03-14','3 月 14 日（日）']];
+const taipei=(iso:string)=>new Date(Date.parse(iso)+28800000).toISOString();
+const dayLabel=new Intl.DateTimeFormat('zh-TW',{month:'long',day:'numeric',weekday:'short',timeZone:'Asia/Taipei'});
+type Service='parent'|'peer-group';
 
-export function Schedule116({service}:{service?:'parent'|'peer-group'}) {
-  const now = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-  const upcoming = days.filter(([date])=>date>=now);
-  if (!upcoming.length) return <p className="plan-dates">116 年 1–3 月活動已結束，下一季日期待公布。</p>;
-  return <section className={service?'plan-dates':'sy-plan'} aria-label="116 年活動預告">
+function AvailableDates({service}:{service:Service}){
+  const [slots,setSlots]=useState<SessionSlot[]>();
+  const [failed,setFailed]=useState(false);
+  const [refresh,setRefresh]=useState(0);
+  useEffect(()=>{
+    let active=true;
+    async function load(){
+      const p=await getProjectBySlug(service);
+      const policy=service==='parent'?'on_confirm':'on_submit';
+      if (!p) throw Error('SERVICE');
+      if (p.seatPolicy!==policy) {if(active)setSlots([]);return}
+      const rows=await getUpcomingSessions(p.id);
+      if(active) setSlots((service==='parent'?parentSlots(rows):rows).filter(s=>{
+        const day=taipei(s.startsAt).slice(0,10);
+        return day>='2027-01-01' && day<'2027-04-01' && Date.parse(s.endsAt)>Date.now();
+      }));
+    }
+    setFailed(false);
+    void load().catch(()=>{if(active)setFailed(true)});
+    const timer=window.setTimeout(()=>setRefresh(n=>n+1),60000);
+    return ()=>{active=false;window.clearTimeout(timer)};
+  },[service,refresh]);
+  if(failed)return <p role="alert">目前無法確認場次。<button className="underline" onClick={()=>setRefresh(n=>n+1)}>重新查詢</button></p>;
+  if(!slots)return <p role="status">查詢報名時段中…</p>;
+  if(!slots.length)return <div><strong className="plan-flag">目前尚未開放報名</strong>
+    <div className="plan-calendar">{['2027-01-10','2027-02-13','2027-03-14'].filter(d=>d>=taipei(new Date().toISOString()).slice(0,10)).map(d=><time key={d} dateTime={d}>{dayLabel.format(new Date(d))}</time>)}</div>
+    <p>{service==='parent'?'上午 09:00、10:00、11:00 開始。':'14:00 大A新手場，15:30 同儕聚會。'}開放後請回本頁填表。</p></div>;
+  const open=(s:SessionSlot)=>canRegister(s,service==='parent'?'on_confirm':'on_submit')&&!!s.registrationDeadline&&Date.parse(s.registrationDeadline)>Date.now();
+  const days=[...new Set(slots.map(s=>taipei(s.startsAt).slice(0,10)))];
+  return <>
+    <div className="plan-calendar">{days.map(date=>{
+      const day=slots.filter(s=>taipei(s.startsAt).startsWith(date));
+      const cutoff=day[0].registrationDeadline;
+      return <time dateTime={date} key={date}>{dayLabel.format(new Date(day[0].startsAt))}
+        {day.map(s=><span key={s.id}>{taipei(s.startsAt).slice(11,16)}　{open(s)?(service==='parent'?'可申請':'可報名'):s.registrationDeadline&&Date.parse(s.registrationDeadline)<=Date.now()?'已截止':'停止受理'}</span>)}
+        {cutoff&&<span>{taipei(cutoff).slice(5,10).replace('-','/')} {taipei(cutoff).slice(11,16)} 截止</span>}
+      </time>;
+    })}</div>
+    {slots.some(open)?<div className="plan-links"><Link to={'/'+service+'/register'}>{service==='parent'?'選擇時段，填寫諮詢申請':'選擇新手場、同儕聚會或兩場一起報名'} →</Link></div>:<strong>目前無可報名的時段</strong>}
+  </>;
+}
+export function Schedule116({service}:{service?:Service}) {
+  return <section className={service?'plan-dates':'sy-plan'} aria-label="116 年活動報名">
     <h2>116 年（2027）<wbr />1–3 月線上活動</h2>
-    <strong className="plan-flag">活動預告 · 尚未開放報名</strong>
-    <div className="plan-calendar">{upcoming.map(([date,label])=><time dateTime={date} key={date}>{label}</time>)}</div>
-    <div className="mt-3">各活動日皆為相同時段，以下為台灣時間。{service?'開放報名後，請回到本頁申請。':'請到各活動專頁查看開放消息。'}</div>
-    {service==='parent' && <div className="mt-2 font-bold">上午 09:00、10:00、11:00 開始，每組 60 分鐘。</div>}
-    {service==='peer-group' && <div className="mt-2 font-bold">14:00 新手場或 15:30 同儕聚會，兩段可分開參加。</div>}
-    {!service && <div className="plan-links">
-      <Link to="/parent">09:00–12:00　親職線上諮詢 →</Link>
-      <Link to="/peer-group">14:00 新手場・15:30 同儕聚會 →</Link>
+    <div>台灣時間。{service==='parent'?'每組 60 分鐘，同時段可多人申請，篩選後只錄取一組。':service?'兩段各 90 分鐘，可分開報名或兩段都參加。':'1 月 10 日、2 月 13 日、3 月 14 日。請到活動專頁查看即時名額和截止時間。'}</div>
+    {service?<AvailableDates service={service}/>:<div className="plan-links">
+      <Link to="/parent">09:00–12:00　親職線上諮詢與申請 →</Link>
+      <Link to="/peer-group">14:00 新手場・15:30 同儕聚會報名 →</Link>
     </div>}
   </section>;
 }

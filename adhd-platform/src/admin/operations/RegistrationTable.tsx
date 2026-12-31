@@ -1,3 +1,4 @@
+import { ParentReview } from './ParentReview';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { SessionSlot } from '@contracts/types';
 import { Select, TextInput } from '@/components/ui/FormField/FormField';
@@ -52,7 +53,7 @@ export interface RowContext {
   projectSessions: SessionSlot[];
   busy: boolean;
   patch: (input: RegistrationPatch) => void;
-  setStatus: (status: string) => void;
+  setStatus: (status: string, slot?: string) => void;
   /** 走 admin_move_registration_sessions，原場次與新場次名額原子同步。 */
   setSessions: (sessionIds: string[]) => void;
   open: () => void;
@@ -221,7 +222,9 @@ const nameColumn: RegistrationColumn = {
 const statusColumn: RegistrationColumn = {
   key: 'status',
   header: '◉ 審核狀態（可改）',
-  cell: (row) => <select
+  cell: (row) => row.registration.projectSlug==='parent' ?
+    <ParentReview key={row.registration.id+row.registration.status+row.registration.sessionIds.join()} row={row.registration} slots={row.heldSessions} busy={row.busy} decide={row.setStatus} />
+    : <select
     className={`ops-cell-select ops-cell-select--${STATUS_TONE[row.registration.status] ?? 'gray'}`}
     value={row.registration.status}
     disabled={row.busy}
@@ -516,13 +519,13 @@ export const CAREER_COLUMNS = [nameColumn, statusColumn, mailColumn, answerColum
 /** 親職諮詢分頁（03_v4 的表頭＋使用者指定補上的家庭型態）。 */
 export const PARENT_COLUMNS = [
   withHeader(nameColumn, 'Aa 稱呼'),
-  withHeader(statusColumn, '◉ 處理狀態（可改）'),
+  withHeader(statusColumn, '親職篩選與錄取'),
   mailColumn,
   answerColumn('relationship', '身份', 'relationshipOther'),
   answerColumn('familyType', '家庭型態'),
   attendColumn,
   childrenColumn,
-  sessionSelectColumn,
+  {key:'sessionPick',header:'申請時段',cell:(row:RowContext)=><span>{row.heldSessions.map(slotLabel).join('、')}</span>},
   reminderColumn,
 ];
 /** 同儕聚會分頁（03_v4）。聚會是統計性質，沒有審核狀態欄。 */

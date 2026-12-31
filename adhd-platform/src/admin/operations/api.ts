@@ -532,6 +532,11 @@ export async function updateRegistrationAdministration(id: string, input: {
   assert(error, '更新報名行政資料失敗');
 }
 
+export async function reviewParentRegistration(input:{p_id:string;p_expected:string;p_slots:string[];p_status:string;p_slot:string|null}) {
+  const { error } = await db().rpc('admin_review_parent',input);
+  assert(error,'親職審核失敗');
+}
+
 export async function transitionRegistration(id: string, status: string) {
   const { error } = await db().rpc('admin_transition_registration', { p_registration_id: id, p_status: status });
   assert(error, '變更報名狀態失敗');
@@ -868,7 +873,3 @@ export async function triggerGmailSync(full = false, discoverOnly = false) {
     discoverOnly?: boolean; found?: number; candidates?: number; newMessages?: number; knownAddresses?: number;
   };
 }
-
-
-
-

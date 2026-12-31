@@ -5,8 +5,8 @@
  * 報名只接受資料庫正式場次，不再以靜態時段建立無法追蹤的報名。
  */
 import { useEffect, useMemo, useState } from 'react';
-import { seatAvailability, type SeatPolicy } from '@/lib/seatAvailability';
-import { Link } from 'react-router-dom';
+import { seatAvailability, parentSlots, type SeatPolicy } from '@/lib/seatAvailability';
+import { Link, Navigate } from 'react-router-dom';
 import type { FormField, FormFieldOption, FormSchema, Project, SessionSlot } from '@contracts/types';
 import { SchemaForm } from '@/features/form-engine';
 import type { FormAnswers } from '@/features/form-engine';
@@ -22,6 +22,10 @@ import {
 } from '@/lib/api';
 import { isSupabaseReady } from '@/lib/supabase';
 import { submittedMessage } from '@/lib/submittedMessage';
+
+import { ParentNotice } from '@/components/ServiceYear';
+import { ParentProcess } from '@/components/ParentProcess';
+import { PeerTimePicker } from '@/components/PeerTimePicker';
 
 const SESSION_FIELD_KEY = 'sessionIds';
 /** 記錄使用者勾選的確切時段（可讀標籤），供後台審核時直接閱讀。 */
@@ -40,21 +44,21 @@ function enabledOptions(field: FormField) {
 }
 
 function formatSlot(s: SessionSlot) {
-  const st = new Date(s.startsAt);
-  const en = new Date(s.endsAt);
+  const st = new Date(Date.parse(s.startsAt) + 8*3600000);
+  const en = new Date(Date.parse(s.endsAt) + 8*3600000);
   if (Number.isNaN(+st) || Number.isNaN(+en)) return `${s.startsAt} ～ ${s.endsAt}`;
-  return `${st.getFullYear()}/${pad(st.getMonth() + 1)}/${pad(st.getDate())} ${pad(st.getHours())}:${pad(st.getMinutes())}–${pad(en.getHours())}:${pad(en.getMinutes())}`;
+  return `${st.getUTCFullYear()}/${pad(st.getUTCMonth() + 1)}/${pad(st.getUTCDate())} ${pad(st.getUTCHours())}:${pad(st.getUTCMinutes())}–${pad(en.getUTCHours())}:${pad(en.getUTCMinutes())}`;
 }
 
 function monthLabel(iso: string) {
-  const d = new Date(iso);
-  return Number.isNaN(+d) ? '' : `${d.getMonth() + 1} 月`;
+  const d = new Date(Date.parse(iso) + 8*3600000);
+  return Number.isNaN(+d) ? '' : `${d.getUTCMonth() + 1} 月`;
 }
 
 function formatDeadline(iso: string) {
-  const d = new Date(iso);
+  const d = new Date(Date.parse(iso) + 8*3600000);
   if (Number.isNaN(+d)) return '';
-  return `${d.getMonth() + 1}/${d.getDate()}（${WEEKDAYS[d.getDay()]}）${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}（${WEEKDAYS[d.getUTCDay()]}）${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 
 /**
@@ -74,7 +78,7 @@ function optionsForSession(s: SessionSlot, seatPolicy: SeatPolicy | undefined): 
   if (!s.slotOptions?.length) {
     // 申請制不扣名額，「剩 N 名」在那條線上沒有意義，不要寫出來誤導。
     const countdown = (seatPolicy ?? 'on_submit') === 'on_confirm'
-      ? (viaWaitlist ? '（已額滿・仍可送出候補申請）' : '（申請制）')
+      ? (viaWaitlist ? '（已額滿・仍可送出候補申請）' : unavailable ? '' : '（申請制）')
       : `（剩 ${remaining} 名）`;
     return [{
       value: s.id,
@@ -99,7 +103,7 @@ function optionsForSession(s: SessionSlot, seatPolicy: SeatPolicy | undefined): 
 }
 
 export default function RegisterPage({ slug, showPastSessions = false }: { slug: string; showPastSessions?: boolean }) {
-  const [state, setState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const [state, setState] = useState<'loading' | 'ready' | 'unavailable' | 'waiting'>('loading');
   const [project, setProject] = useState<Project | null>(null);
   const [schema, setSchema] = useState<FormSchema | null>(null);
   const [sessions, setSessions] = useState<SessionSlot[]>([]);
@@ -108,6 +112,8 @@ export default function RegisterPage({ slug, showPastSessions = false }: { slug:
   const [error, setError] = useState<string>();
   const [reloadKey, setReloadKey] = useState(0);
   /** 連點防護：確認頁送出鈕在送出期間鎖住，避免同一人連點產生多筆重複報名。 */
+  const [retryAnswers,setRetryAnswers]=useState<FormAnswers>();
+  const [receipt,setReceipt]=useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -120,8 +126,8 @@ export default function RegisterPage({ slug, showPastSessions = false }: { slug:
       try {
         const p = await getProjectBySlug(slug);
         if (cancelled) return;
-        if (!p) {
-          setState('unavailable');
+        if (!p || (slug==='parent' && p.seatPolicy!=='on_confirm') || (slug==='peer-group' && p.seatPolicy!=='on_submit')) {
+          setState(p?'waiting':'unavailable');
           return;
         }
         const [s, ss, past] = await Promise.all([
@@ -130,11 +136,16 @@ export default function RegisterPage({ slug, showPastSessions = false }: { slug:
           showPastSessions ? getPastSessions(p.id) : Promise.resolve([]),
         ]);
         if (cancelled) return;
-        setProject(p);
+        setProject(slug === 'parent' ? { ...p, name: '親職線上諮詢', description: '成人 ADHD／專業志工提供免費線上服務，每組 60 分鐘。送出後須經篩選，收到確認信才算報名成功。報名成功後，Google Meet 連結會寄到你的信箱。' }
+          : slug === 'peer-group' ? { ...p, name: '大A新手場與線上同儕聚會', description: '14:00 大A新手場、15:30 線上同儕聚會。兩場各 90 分鐘，可分開參加，也可兩場都報。' } : p);
         setSchema(s);
-        setSessions(ss);
+        const date = new URLSearchParams(window.location.search).get('date');
+        // 優先顯示從活動卡選的日期，不代替使用者勾選。
+        const chosen = (iso: string) => new Date(Date.parse(iso)+28800000).toISOString().slice(0,10) === date;
+        const available = (slug==='parent'?parentSlots(ss):ss).filter(s=>s.registrationDeadline ? Date.parse(s.registrationDeadline)>Date.now() : slug!=='parent'&&slug!=='peer-group');
+        setSessions(date ? [...available].sort((a,b) => Number(chosen(b.startsAt))-Number(chosen(a.startsAt))) : available);
         setPastSessions(past);
-        setState(s ? 'ready' : 'unavailable');
+        setState(!s?'unavailable':!ss.length&&(slug==='parent'||slug==='peer-group')?'waiting':'ready');
       } catch {
         if (!cancelled) setState('unavailable');
       }
@@ -160,7 +171,7 @@ export default function RegisterPage({ slug, showPastSessions = false }: { slug:
         // 申請制額滿後仍收候補（見 seatAvailability），這時說「額滿無法勾選」就是謊話——
         // 使用者眼前正勾著一個標著「已額滿・仍可送出候補申請」的選項。
         : (project?.seatPolicy === 'on_confirm'
-            ? '可複選。這是申請制：送出的是申請，錄取才算完成預約；已額滿的場次仍可送出候補申請。'
+            ? (project?.slug==='parent' ? '可複選能配合的時段。同一時段可收多份申請，篩選後只錄取一組。已錄取的時段不收候補。' : '可複選。這是申請制：送出的是申請，錄取才算完成預約；已額滿的場次仍可送出候補申請。')
             : '可複選；額滿場次無法勾選，名額即時更新。'),
       options: sessions.flatMap((s) => optionsForSession(s, project?.seatPolicy)),
     };
@@ -210,6 +221,11 @@ export default function RegisterPage({ slug, showPastSessions = false }: { slug:
     const sessionIds = slotMode ? orderedSessionIds.slice(0, 1) : orderedSessionIds;
     // slotMode 下改存可讀標籤：原始值是 `<uuid>::<index>`，對審核者沒有意義，
     // 而佔名額的場次本身已經記在 registrations.session_ids 欄位。
+    if (!orderedSessionIds.length || orderedSessionIds.length !== pickedSessionIds.size || sessions.some(s => pickedSessionIds.has(s.id) && s.registrationDeadline && Date.parse(s.registrationDeadline)<=Date.now())) {
+      setError('請重新確認所選時段是否仍在報名期間。');
+      setSubmitting(false);
+      return;
+    }
     const payload: FormAnswers = { ...answers };
     if (slotMode) {
       delete payload[SESSION_FIELD_KEY];
@@ -217,12 +233,18 @@ export default function RegisterPage({ slug, showPastSessions = false }: { slug:
     }
     const emailKey = schema.fields.find((f) => f.type === 'email')?.key ?? 'email';
     const email = String(answers[emailKey] ?? '').trim();
+    if((slug==='parent'||slug==='peer-group')&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){
+      setError('請檢查電子信箱格式。');setSubmitting(false);return;
+    }
     try {
       await submitRegistration({ projectId: project.id, sessionIds, answers: payload, email });
+      setReceipt(sessions.filter(s=>sessionIds.includes(s.id)).map(s=>s.title+'　'+formatSlot(s)));
+      setRetryAnswers(undefined);
       setDone(true);
       window.scrollTo(0, 0);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'SESSION_FULL') {
+        setRetryAnswers({...answers,[SESSION_FIELD_KEY]:[],[EXACT_SLOT_KEY]:[]});
         setError(err.message);
         setReloadKey((k) => k + 1); // 重新載入場次的最新額滿狀態
       } else {
@@ -234,6 +256,7 @@ export default function RegisterPage({ slug, showPastSessions = false }: { slug:
     }
   };
 
+  if(state==='waiting')return <Navigate replace to={'/'+slug} />;
   return (
     <div className="min-h-screen bg-cream text-brown py-12 px-4 md:px-8">
       <div className="max-w-2xl mx-auto space-y-6">
@@ -251,7 +274,12 @@ export default function RegisterPage({ slug, showPastSessions = false }: { slug:
           <div className="warm-card p-10 text-center space-y-4 border-line-green">
             <h1 className="text-2xl font-extrabold text-line-green">{submittedMessage(slug).title}</h1>
             {submittedMessage(slug).lines.map((line) => <p key={line} className="text-base leading-relaxed">{line}</p>)}
-            <p className="text-sm text-brown/80">我們寄的信有時會跑進垃圾信件匣，找不到時請先看那裡。</p>
+            {(slug==='parent'||slug==='peer-group')&&<section className="rounded-xl bg-cream p-4" aria-label="送出明細">
+              <h2 className="font-bold mb-2">{slug==='parent'?'您申請的候選時段（尚未錄取）':'您已報名的場次'} · 台灣時間</h2>
+              <ul>{receipt.map(t=><li key={t}>{t}</li>)}</ul>
+              <p className="mt-3">請截圖留存，系統不會立即寄出收件信。若有疑問，可用報名信箱來信詢問。</p>
+            </section>}
+            {slug==='parent' ? <ParentProcess afterSubmit /> : slug==='peer-group'?null: <p className="text-sm text-brown/80">我們寄的信有時會跑進垃圾信件匣，找不到時請先看那裡。</p>}
             <Link to="/" className="btn-warm inline-block">回首頁</Link>
           </div>
         ) : (
@@ -266,6 +294,10 @@ export default function RegisterPage({ slug, showPastSessions = false }: { slug:
               ) : null}
             </div>
 
+            {slug==='parent' && <details className="rounded-2xl bg-white border border-brown p-4">
+              <summary className="cursor-pointer font-bold">查看報名後流程、免責聲明與行政分工</summary>
+              <ParentProcess /><ParentNotice />
+            </details>}
             {error ? (
               <p
                 role="alert"
@@ -310,9 +342,13 @@ export default function RegisterPage({ slug, showPastSessions = false }: { slug:
                 {effectiveSchema ? (
                   <SchemaForm
                     key={reloadKey}
+                    initialValues={retryAnswers}
                     schema={effectiveSchema}
                     onSubmit={handleSubmit}
-                    submitLabel="送出報名"
+                    reviewLabel="先確認報名內容 →"
+                    submitLabel={submitting?'送出中…':'送出報名'}
+                    renderSessionPicker={slug==='peer-group' && !slotMode && sessions.every(s=>['大A新手場','線上同儕聚會'].includes(s.title))
+                      ? (field,value,error,change)=><PeerTimePicker {...{field,value,error,change,sessions}} /> : undefined}
                     disabled={submitting}
                   />
                 ) : null}
@@ -330,7 +366,7 @@ export default function RegisterPage({ slug, showPastSessions = false }: { slug:
                   className="text-[11px] bg-gray-200 hover:bg-gray-300 text-gray-600 py-1 px-2 rounded transition-colors flex items-center gap-1"
                 />
               </span>
-              <p className="text-xs text-brown/50">© 2026 大A彥宇</p>
+              <p className="text-xs text-brown/50">© ADHD 家長支持平台</p>
             </footer>
           </>
         )}

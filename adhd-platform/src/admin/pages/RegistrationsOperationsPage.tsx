@@ -6,7 +6,8 @@ import type { EmailTemplate, FormSchema, Project, SessionSlot } from '@contracts
 import { TEMPLATE_VARIABLES, applyTemplate, buildContext, letterKindOf, residualVariables, sessionStamp, withReplyDeadline } from '../operations/emailCompose';
 import { TextInput, Textarea, Select } from '@/components/ui/FormField/FormField';
 import { WarmButton } from '@/components/ui/WarmButton/WarmButton';
-import { createCaseFromRegistration, createEmailAttachmentUrl, getAppSettings, importGmailHistory, listContacts, listNotes, markThreadRead, moveRegistrationSessions, saveNote, saveTask, transitionRegistration, updateRegistrationAdministration } from '../operations/api';
+import { ParentReview, parentDecision, reviewError } from '../operations/ParentReview';
+import { reviewParentRegistration, createCaseFromRegistration, createEmailAttachmentUrl, getAppSettings, importGmailHistory, listContacts, listNotes, markThreadRead, moveRegistrationSessions, saveNote, saveTask, transitionRegistration, updateRegistrationAdministration } from '../operations/api';
 import type { ContactRecord, InternalNote, OperationalRegistration, WorkPriority } from '../operations/types';
 import { EmptyPanel, InlineSpinner, OpsNotice, PageHeader, SavingIndicator, StatusPill } from '../operations/components';
 import {
@@ -37,6 +38,7 @@ const ANSWER_LABEL: Record<string, string> = { preferredExactSlots: '可配合�
 export default function RegistrationsOperationsPage() {
   const [searchParams] = useSearchParams();
   const [contacts, setContacts] = useState<ContactRecord[]>([]); const [sessions, setSessions] = useState<SessionSlot[]>([]); const [selectedId, setSelectedId] = useState<string>(); const [notes, setNotes] = useState<InternalNote[]>([]); const [loading, setLoading] = useState(true); const [notice, setNotice] = useState<string>(); const [error, setError] = useState<string>(); const [busyId, setBusyId] = useState<string>();
+  const [parentFilter,setParentFilter]=useState('');
   const [tab, setTab] = useState('navigator'); const [search, setSearch] = useState(''); const [statusFilter, setStatusFilter] = useState('active'); const [mailFilter, setMailFilter] = useState('all'); const [monthFilter, setMonthFilter] = useState('all');
   const [draft, setDraft] = useState<Partial<OperationalRegistration>>({}); const [answers, setAnswers] = useState<Record<string, string | string[] | Record<string, string | string[]>[]>>({}); const [note, setNote] = useState(''); const [noteType, setNoteType] = useState<'general' | 'eligibility' | 'handoff' | 'risk'>('general'); const [caseSummary, setCaseSummary] = useState('');
   const [templates, setTemplates] = useState<EmailTemplate[]>([]); const [followUpDays, setFollowUpDays] = useState<number>();
@@ -63,7 +65,7 @@ export default function RegistrationsOperationsPage() {
   const sessionById = useMemo(() => new Map(sessions.map((session) => [session.id, session])), [sessions]);
   const labelIndex = useMemo(() => buildAnswerLabelIndex(schemas), [schemas]);
   /** 名冊照抄 `SessionsPage.tsx` 的 `rosterOf`——同一顆面板要吃同一種形狀的資料，不另外算一套。 */
-  const rosterOf = (sessionId: string) => contacts.flatMap((contact) => contact.registrations.filter((registration) => registration.sessionIds.includes(sessionId)).map((registration) => ({ contact, registration })));
+  const rosterOf = (sessionId: string) => contacts.flatMap((contact) => contact.registrations.filter((registration) => registration.sessionIds.includes(sessionId) && (registration.projectSlug!=='parent' || ['confirmed','success'].includes(registration.status))).map((registration) => ({ contact, registration })));
   const sessionOf = (registration: OperationalRegistration) => registration.sessionIds.map((id) => sessionById.get(id)).find(Boolean);
   /** 這筆報名實際佔住的所有場次，依時間排序——清單要看得出「一筆佔了兩個時段」。 */
   const heldSessionsOf = (registration: OperationalRegistration) => registration.sessionIds
@@ -116,16 +118,17 @@ export default function RegistrationsOperationsPage() {
   }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const inTab = useMemo(() => registrations.filter(({ registration }) => activeTab.slug === 'all' || registration.projectSlug === activeTab.slug), [registrations, activeTab]);
-  const months = useMemo(() => [...new Set(inTab.map(({ registration }) => sessionOf(registration)).filter(Boolean).map((session) => new Date(session!.startsAt).getMonth() + 1))].sort((a, b) => a - b), [inTab, sessionById]); // eslint-disable-line react-hooks/exhaustive-deps
+  const months = useMemo(() => [...new Set(inTab.flatMap(({ registration }) => heldSessionsOf(registration)).filter(Boolean).map((session) => new Date(session!.startsAt).getMonth() + 1))].sort((a, b) => a - b), [inTab, sessionById]); // eslint-disable-line react-hooks/exhaustive-deps
   const filtered = useMemo(() => inTab.filter(({ registration, contact }) => {
     const text = `${contact.displayName} ${contact.primaryEmail} ${registration.email} ${registration.projectName}`.toLowerCase();
     if (!text.includes(search.toLowerCase())) return false;
+    if (activeTab.slug==='parent' && parentFilter && !registration.sessionIds.includes(parentFilter)) return false;
     const active = !['rejected', 'withdrawn', 'cancelled'].includes(registration.status);
     if (statusFilter !== 'all' && (statusFilter === 'active' ? !active : registration.status !== statusFilter)) return false;
     if (mailFilter !== 'all' && (registration.mailStatus?.effective ?? 'not_sent') !== mailFilter) return false;
-    if (monthFilter !== 'all') { const session = sessionOf(registration); if (!session || String(new Date(session.startsAt).getMonth() + 1) !== monthFilter) return false; }
+    if (monthFilter !== 'all' && !heldSessionsOf(registration).some(s=>String(new Date(s.startsAt).getMonth()+1)===monthFilter)) return false;
     return true;
-  }), [inTab, search, statusFilter, mailFilter, monthFilter, sessionById]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [inTab, search, statusFilter, mailFilter, monthFilter, sessionById,activeTab.slug,parentFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const patchRegistration = async (id: string, input: RegistrationPatch) => {
     setBusyId(id);
@@ -147,7 +150,17 @@ export default function RegistrationsOperationsPage() {
     catch (e) { setError(e instanceof Error ? e.message : '場次移轉失敗'); }
     finally { setBusyId(undefined); }
   };
-  const changeStatus = async (id: string, status: string) => {
+  const changeStatus = async (id: string, status: string, slot?:string) => {
+    const row=registrations.find(item=>item.registration.id===id)?.registration;
+    if(row?.projectSlug==='parent'){
+      setBusyId(id);setNotice(undefined);setError(undefined);
+      try {
+        await reviewParentRegistration(parentDecision(row,status,slot));
+        setNotice(status==='confirmed'?'已錄取一組，其餘候選時段未扣名額。請另行處理通知。':'已更新審核狀態與名額。');
+      } catch(e){setError(reviewError(e instanceof Error?e.message:''))}
+      finally{try{await reload()}catch{setError('無法重讀名額，請重新整理。')}setBusyId(undefined)}
+      return;
+    }
     setBusyId(id);
     try { await transitionRegistration(id, status); await reload(); setNotice(`狀態已變更為「${STATUS_LABEL[status] ?? status}」，名額同步更新。`); setError(undefined); }
     catch (e) { setError(e instanceof Error ? e.message : '狀態更新失敗'); }
@@ -157,7 +170,7 @@ export default function RegistrationsOperationsPage() {
     registration, contact, session: sessionOf(registration), heldSessions: heldSessionsOf(registration), busy: busyId === registration.id,
     projectSessions: sessions.filter((session) => session.projectId === registration.projectId),
     patch: (input) => void patchRegistration(registration.id, input),
-    setStatus: (status) => void changeStatus(registration.id, status),
+    setStatus: (status,slot) => void changeStatus(registration.id, status,slot),
     setSessions: (sessionIds) => void changeSessions(registration.id, sessionIds),
     open: () => setSelectedId(registration.id),
   }));
@@ -323,9 +336,15 @@ export default function RegistrationsOperationsPage() {
       <TextInput label="搜尋" placeholder="姓名、Email、計畫" value={search} onChange={(e) => setSearch(e.target.value)} />
       <Select label="審核狀態" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option value="active">處理中</option><option value="all">全部</option>{STATUS_OPTIONS.map((status) => <option value={status} key={status}>{STATUS_LABEL[status]}</option>)}</Select>
       <Select label="信件狀態" value={mailFilter} onChange={(e) => setMailFilter(e.target.value)}><option value="all">全部</option>{MAIL_FILTERS.map((item) => <option value={item.value} key={item.value}>{item.label}</option>)}</Select>
+      {activeTab.slug==='parent' && <Select label="篩選申請時段" value={parentFilter} onChange={e=>setParentFilter(e.target.value)}>
+        <option value="">所有時段</option>
+        {sessions.filter(s=>projects.some(p=>p.id===s.projectId&&p.slug==='parent')&&Date.parse(s.endsAt)>Date.now()).map(s=>
+         <option key={s.id} value={s.id}>{new Date(s.startsAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})} · 待審 {inTab.filter(({registration:r})=>['pending','reviewing','reschedule'].includes(r.status)&&r.sessionIds.includes(s.id)).length} 組 · 錄取 {s.bookedCount}/1</option>)}
+      </Select>}
       {months.length ? <Select label="報名月份" value={monthFilter} onChange={(e) => setMonthFilter(e.target.value)}><option value="all">全部</option>{months.map((month) => <option value={String(month)} key={month}>{month} 月</option>)}</Select> : null}
     </div>
     {loading ? <InlineSpinner /> : <article className="ops-panel">
+      {activeTab.slug==='parent' && <p className="ops-panel">每份申請可提供多個時段，待篩選及審核中均不扣名額。請先選定一個時段，再確認錄取。每時段限一組。取消錄取會釋出名額。</p>}
       {rows.length ? <RegistrationTable columns={activeTab.columns} rows={rows} /> : <EmptyPanel title="沒有符合條件的報名" />}
     </article>}
 
@@ -339,7 +358,7 @@ export default function RegistrationsOperationsPage() {
           <article className="ops-panel">
             <div className="ops-button-row"><Link className="ops-link-button" to={`/admin/inbox?registration=${current.registration.id}`}>在收件匣開啟（草稿、批次、刪除在那裡）</Link><Link className="ops-link-button" to={`/admin/people?contact=${current.contact.id}`}>人物主檔</Link>{confirmingImport ? <><WarmButton onClick={() => void importHistory()}>確認匯入 {current.registration.email} 的全部往來</WarmButton><WarmButton variant="secondary" onClick={() => setConfirmingImport(false)}>取消</WarmButton></> : <WarmButton variant="secondary" onClick={() => setConfirmingImport(true)}>匯入這個人的歷史往來</WarmButton>}</div>
             <div className="ops-form-grid">
-              <Select label="報名狀態" value={current.registration.status} onChange={(e) => void changeStatus(current.registration.id, e.target.value)}>{(STATUS_OPTIONS.includes(current.registration.status) ? STATUS_OPTIONS : [current.registration.status, ...STATUS_OPTIONS]).map((status) => <option value={status} key={status}>{STATUS_LABEL[status] ?? status}</option>)}</Select>
+              {current.registration.projectSlug==='parent'?<ParentReview key={current.registration.id+current.registration.status+current.registration.sessionIds.join()} row={current.registration} slots={heldSessionsOf(current.registration)} busy={busyId===current.registration.id} decide={(state,slot)=>void changeStatus(current.registration.id,state,slot)}/> : <Select label="報名狀態" value={current.registration.status} onChange={(e) => void changeStatus(current.registration.id, e.target.value)}>{(STATUS_OPTIONS.includes(current.registration.status) ? STATUS_OPTIONS : [current.registration.status, ...STATUS_OPTIONS]).map((status) => <option value={status} key={status}>{STATUS_LABEL[status] ?? status}</option>)}</Select>}
               <Select label="優先度" value={draft.priority ?? 'normal'} onChange={(e) => setDraft({ ...draft, priority: e.target.value as WorkPriority })}><option value="low">低</option><option value="normal">一般</option><option value="high">高</option><option value="urgent">緊急</option></Select>
               <TextInput type="datetime-local" label="下一步時間" value={draft.nextActionAt?.slice(0, 16) ?? ''} onChange={(e) => setDraft({ ...draft, nextActionAt: e.target.value ? new Date(e.target.value).toISOString() : undefined })} />
               <TextInput label="負責人 UUID" value={draft.assignedTo ?? ''} onChange={(e) => setDraft({ ...draft, assignedTo: e.target.value })} placeholder="可留空" />
@@ -434,10 +453,10 @@ export default function RegistrationsOperationsPage() {
                才會把原場次與新場次的名額一起結清。值也不再是原始 UUID。 */
             ? <div className="ops-full" key={key}>
               <div className="ops-kv"><div><dt>{labelOf(key)}</dt><dd>{formatAnswerValue(key, value, sessionById) || '—'}</dd></div></div>
-              <p className="ops-cell-muted">要改場次請用下方「場次移轉」。</p>
+              <p className="ops-cell-muted">{current.registration.projectSlug==='parent'?'請在親職審核欄指定錄取時段。':'要改場次請用下方「場次移轉」。'}</p>
             </div>
             : <Textarea key={key} label={labelOf(key)} value={Array.isArray(value) ? value.map((v) => typeof v === 'string' ? v : JSON.stringify(v)).join('\n') : typeof value === 'string' ? value : JSON.stringify(value)} onChange={(e) => setAnswers({ ...answers, [key]: Array.isArray(value) ? e.target.value.split('\n').filter(Boolean) : e.target.value })} />)}</div> : <EmptyPanel title="這筆報名沒有表單內容" />}</article>
-          <article className="ops-panel"><div className="ops-panel-header"><div><h2>場次移轉</h2>{
+          {(current.registration.projectSlug!=='parent'||['confirmed','success','reschedule'].includes(current.registration.status)) && <article className="ops-panel"><div className="ops-panel-header"><div><h2>場次移轉</h2>{
             /* 同儕聚會一人多場是正常狀態，不是要收斂的問題，這條線不顯示此警告——見 MULTI_SESSION_SLUGS。
                佔不佔名額要看 capacityReleasedAt：職場諮詢是申請制（seat_policy='on_confirm'），
                寫入當下就釋放名額，勾多個候選時段根本沒佔著，寫「佔住」是不實敘述。 */
@@ -448,13 +467,13 @@ export default function RegistrationsOperationsPage() {
                   : `⚠ 這筆報名目前佔住 ${current.registration.sessionIds.length} 個時段，每一個都各扣了一個名額。確認要哪一場之後，請只勾那一場再送出，其餘會自動釋放。`}
               </p>
               : null
-          }</div></div><div className="ops-list">{sessions.filter((s) => s.projectId === current.registration.projectId && ((draft.sessionIds ?? []).includes(s.id) || (s.status !== 'done' && s.status !== 'cancelled'))).map((session) => <div className="ops-list-row" key={session.id}><label><input type="checkbox" checked={(draft.sessionIds ?? []).includes(session.id)} onChange={() => toggleSession(session.id)} /> <strong>{new Date(session.startsAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false })}</strong> {session.title}</label><span className="ops-list-meta"><small>{session.bookedCount}/{session.capacity}</small>{
+          }</div></div><div className="ops-list">{sessions.filter((s) => s.projectId === current.registration.projectId && ((draft.sessionIds ?? []).includes(s.id) || (s.status !== 'done' && s.status !== 'cancelled'))).map((session) => <div className="ops-list-row" key={session.id}><label><input type={current.registration.projectSlug==='parent'?'radio':'checkbox'} checked={(draft.sessionIds ?? []).includes(session.id)} onChange={() => current.registration.projectSlug==='parent'?setDraft({...draft,sessionIds:[session.id]}):toggleSession(session.id)} /> <strong>{new Date(session.startsAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false })}</strong> {session.title}</label><span className="ops-list-meta"><small>{session.bookedCount}/{session.capacity}</small>{
             /* 只有勾起來的場次給入口：名冊回答的是「這一場實際有誰」，沒勾的對這筆報名只是候選。
                外層從 label 換成 div，是因為按鈕留在 label 內時，點它會順手把勾選切掉。 */
             (draft.sessionIds ?? []).includes(session.id)
               ? <button type="button" className="ops-link-button" onClick={() => { setSelectedId(undefined); setRosterSessionId(session.id); }}>這一場的名冊與寄信</button>
               : null
-          }</span></div>)}</div><WarmButton onClick={() => void saveSessions()}>確認移轉場次</WarmButton></article>
+          }</span></div>)}</div><WarmButton onClick={() => void saveSessions()}>確認移轉場次</WarmButton></article>}
           <article className="ops-panel"><div className="ops-panel-header"><h2>內部註記</h2></div><div className="ops-form-grid"><Select label="類型" value={noteType} onChange={(e) => setNoteType(e.target.value as typeof noteType)}><option value="general">一般</option><option value="eligibility">資格審核</option><option value="handoff">交接</option><option value="risk">風險</option></Select><div className="ops-full"><Textarea label="註記內容" rows={4} value={note} onChange={(e) => setNote(e.target.value)} /></div></div><WarmButton onClick={() => void addNote()}>新增註記</WarmButton>{notes.map((item) => <div className="ops-note" key={item.id}><p>{item.content}</p><small>{item.noteType} · 第 {item.revision} 版 · {new Date(item.createdAt).toLocaleString('zh-TW')}</small></div>)}</article>
           <article className="ops-panel"><div className="ops-panel-header"><div><h2>轉為持續服務個案</h2><p>保留原報名、人物、活動和信件關聯。</p></div></div><Textarea label="轉案摘要" value={caseSummary} onChange={(e) => setCaseSummary(e.target.value)} /><WarmButton onClick={() => void createCase()}>建立個案</WarmButton></article>
         </div>

@@ -46,3 +46,44 @@
  #public-main .pc-panel header>:is(h1,strong,.pc-question){grid-column:1/-1;margin:0}
  #public-main .pc-panel header p{margin:0;line-height:1.65}
 }
+
+.sy-summary{display:grid;gap:8px;margin-top:8px;overflow-wrap:anywhere}
+.sy-summary li{font-size:16px;padding:10px 12px;border-width:0 0 0 5px}
+.schema-confirmation,.schema-confirmation__stage,.schema-confirmation__answers,.schema-form>*{min-width:0;overflow-wrap:anywhere}
+@media(max-width:450px){.schema-form__actions{flex-wrap:wrap}.schema-form__actions>button{flex:1 0 100%}}
+.sy-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:22px 0}
+.sy-options>strong{grid-column:1/-1;font-size:20px}
+.sy-early,.sy-late,.sy-both{display:grid;border-radius:14px;padding:12px 14px;line-height:1.55;border:2px solid var(--edge);background:var(--tint);color:var(--ink);font-size:18px}
+.sy-early{--ink:#743605;--edge:#dfaa65;--tint:#fff3dd}
+.sy-late{--ink:#10534e;--edge:#75b9ae;--tint:#e4f7f0}
+.sy-both{--ink:#533d69;--edge:#bca1d4;--tint:#f5eefc}
+.sy-slot .sy-early,.sy-slot .sy-late{margin:4px 0;padding:8px 12px;border-width:0 0 0 5px}
+.sy-choice{font-size:16px;margin:2px 0}
+.sy-picker,.sy-date{min-width:0;width:100%;border:none;padding:0;margin:0}
+.sy-picker>legend{font-weight:900;font-size:21px}
+.sy-picker>legend small,.sy-picker [role=alert]{color:#953914;font-size:15px;font-weight:700}
+.sy-picker>p{font-size:16px;line-height:1.6;margin:5px 0}
+.sy-picker .sy-date{margin:20px 0 0;border-bottom:1px solid #dbd2c4;position:relative;padding-bottom:12px}
+.sy-date legend{font-size:20px;font-weight:900;line-height:46px}
+.sy-date button{position:absolute;right:0;top:-46px;border-radius:24px;min-height:44px;background:#fff;border:1.5px solid #205a54;padding:4px 14px;color:#154f49;font-weight:800;cursor:pointer}
+.sy-date button:hover{background:#e4f7f0}
+.sy-date button:disabled,.sy-pair label:has(:disabled){opacity:.62;cursor:not-allowed}
+.sy-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0}
+.sy-pair label{position:relative;cursor:pointer;padding-left:46px}
+.sy-pair label input[type=checkbox]{position:absolute;top:17px;left:12px;width:23px;height:23px;accent-color:var(--ink);cursor:pointer}
+.sy-pair label span,.sy-options span{font-variant-numeric:tabular-nums;font-weight:700}
+.sy-pair label.sy-selected{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.sy-pair label:focus-within,.sy-date button:focus-visible{outline:3px solid #49352c;outline-offset:3px}
+.sy-date [role=status]{font-size:15px;line-height:1.6;color:#665344}
+.sy-date:has(:checked) [role=status]{font-weight:800;color:#10534e}
+@media(max-width:590px){.sy-options,.sy-pair{grid-template-columns:1fr}.sy-pair label{padding-block:8px}.sy-date button{padding:3px 10px;font-size:15px}.sy-date legend{font-size:17px}.sy-pair label small{position:absolute;right:10px;bottom:10px;font-size:13px}}
+@media(max-width:374px){.sy-pair label small{position:static}.sy-date button{padding-inline:6px;font-size:14px}}
+
+.plan-dates .plan-links{grid-template-columns:1fr}
+.plan-dates .plan-links a{color:#fff;background:#14564f;text-decoration:none}
+.plan-dates .plan-links a:hover{text-decoration:underline}
+.plan-dates time span{display:block;font-weight:500;font-size:.9em}
+@media(min-width:1024px){html:has(.schema-form){font-size:clamp(18px,1.3vw,21px)}
+#public-main :is(.max-w-2xl,.max-w-3xl):has(.schema-form){max-width:min(90vw,1140px)}
+#public-main .schema-form :is(label,legend,select,textarea,input,.ui-field__help){font-size:1rem}
+#public-main .sy-picker button{font-size:1rem;min-height:44px}}

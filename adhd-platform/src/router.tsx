@@ -58,11 +58,11 @@ const router = createBrowserRouter([
   { path: '/', element: <PublicLayout />, children: [
     { index: true, element: <HomePage /> },
     { path: 'peer-group', element: <PeerGroupPage /> },
-    { path: 'peer-group/register', element: <Navigate replace to="/peer-group" /> },
+    { path: 'peer-group/register', element: <RegisterPage key="peer-group" slug="peer-group" /> },
     { path: 'navigator', element: <NavigatorConsultPage /> },
     { path: 'navigator/register', element: <Navigate replace to="/" /> },
     { path: 'parent', element: <ParentConsultPage /> },
-    { path: 'parent/register', element: <Navigate replace to="/parent" /> },
+    { path: 'parent/register', element: <RegisterPage key="parent" slug="parent" /> },
     { path: 'career', element: <CareerConsultPage /> },
     { path: 'career/register', element: <RegisterPage slug="career" /> },
     // 協辦活動沒有 register 路由：報名一律在主辦單位的表單，本站不受理。

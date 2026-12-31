@@ -75,15 +75,19 @@ export default function SessionsPage() {
    * 表達不了「A 場佔位、B 場候補」（見 20260827000044）。所以那條線的開關是停用的，
    * 而且必須把原因寫在畫面上：停用而不說原因，下一個人只會以為是壞掉了。
    */
-  const waitlistSupported = projects.find((project) => project.id === draft?.projectId)?.seatPolicy === 'on_confirm';
+  const parentDraft=projects.find(p=>p.id===draft?.projectId)?.slug==='parent';
+  const waitlistSupported = !parentDraft && projects.find((project) => project.id === draft?.projectId)?.seatPolicy === 'on_confirm';
   /** 這個場次的報名者；名額爭議時要看得到是誰佔著。 */
-  const rosterOf = (sessionId: string) => contacts.flatMap((contact) => contact.registrations.filter((registration) => registration.sessionIds.includes(sessionId)).map((registration) => ({ contact, registration })));
+  const rosterOf = (sessionId: string) => contacts.flatMap((contact) => contact.registrations.filter((registration) => registration.sessionIds.includes(sessionId) && (registration.projectSlug!=='parent' || ['confirmed','success'].includes(registration.status))).map((registration) => ({ contact, registration })));
 
   const save = async (session: SessionSlot, patch: Partial<SessionSlot>, message: string) => {
     if (!live) { setNotice('示意模式：未寫入資料庫。'); return; }
     // 名額不得低於已報名數：DB 沒有這條約束，改小了會讓 booked_count 永遠大於 capacity。
     if (patch.capacity !== undefined && patch.capacity < session.bookedCount) {
       setError(`名額不能小於已報名數（目前 ${session.bookedCount} 人）。要先移轉或退回報名，才能調降名額。`); return;
+    }
+    if(projects.find(p=>p.id===(patch.projectId??session.projectId))?.slug==='parent' && ((patch.capacity??session.capacity)!==1 || (patch.allowWaitlist??session.allowWaitlist))){
+      setError('親職時段限錄取一組，不收候補。');return;
     }
     const status = nextSessionStatus(session, patch);
     setBusyId(session.id);
@@ -145,7 +149,7 @@ export default function SessionsPage() {
     {draft && current ? <><div className="ops-drawer-backdrop" onClick={() => setSelectedId(undefined)} />
       <aside className="ops-drawer">
         <header className="ops-drawer-head">
-          <div><p className="ops-eyebrow">{projectName.get(current.projectId)}</p><h2>{dateText(current.startsAt)} {timeText(current.startsAt)}–{timeText(current.endsAt)}</h2><p>{STATUS_TEXT[current.status]}・已報名 {current.bookedCount}/{current.capacity}</p></div>
+          <div><p className="ops-eyebrow">{projectName.get(current.projectId)}</p><h2>{dateText(current.startsAt)} {timeText(current.startsAt)}–{timeText(current.endsAt)}</h2><p>{STATUS_TEXT[current.status]}・{parentDraft?'已錄取':'已報名'} {current.bookedCount}/{current.capacity}</p></div>
           <button type="button" className="ops-link-button" onClick={() => setSelectedId(undefined)}>✕ 關閉</button>
         </header>
         <div className="ops-drawer-body">
@@ -155,7 +159,7 @@ export default function SessionsPage() {
               <div className="ops-full"><TextInput label="場次標題" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></div>
               <TextInput type="datetime-local" label="開始時間" value={toLocalInput(draft.startsAt)} onChange={(e) => setDraft({ ...draft, startsAt: toIso(e.target.value) })} />
               <TextInput type="datetime-local" label="結束時間" value={toLocalInput(draft.endsAt)} onChange={(e) => setDraft({ ...draft, endsAt: toIso(e.target.value) })} />
-              <TextInput type="number" label="名額" value={String(draft.capacity)} onChange={(e) => setDraft({ ...draft, capacity: Number(e.target.value) })} />
+              <TextInput type="number" disabled={parentDraft} label={parentDraft?"每時段限錄取一組":"名額"} value={String(draft.capacity)} onChange={(e) => setDraft({ ...draft, capacity: Number(e.target.value) })} />
               <TextInput type="datetime-local" label="報名截止" value={toLocalInput(draft.registrationDeadline)} onChange={(e) => setDraft({ ...draft, registrationDeadline: e.target.value ? toIso(e.target.value) : undefined })} />
               <Select label="狀態" value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value as SessionStatus })}>{(Object.keys(STATUS_TEXT) as SessionStatus[]).map((status) => <option key={status} value={status}>{STATUS_TEXT[status]}</option>)}</Select>
               {/* 所屬活動：`activity_id` 早就存在、adminSaveSession 也一直有送，
@@ -174,7 +178,7 @@ export default function SessionsPage() {
                 options={[{ label: '額滿後仍接受候補報名', value: 'on', disabled: !waitlistSupported }]}
                 value={draft.allowWaitlist ? ['on'] : []}
                 onChange={(values) => setDraft({ ...draft, allowWaitlist: values.includes('on') })}
-                helpText={waitlistSupported
+                helpText={parentDraft?'同一時段可收多份申請，確認錄取一組後即額滿，不收候補。':waitlistSupported
                   ? '勾選後，額滿仍收得到報名，但這筆不佔名額（候補）。已結束／已取消／未上架的場次一律不收，與本設定無關。'
                   : '先到先得的服務線暫不支援候補——一人可報多場，而名額旗標是每筆報名一個，表達不了「A 場佔位、B 場候補」。'}
               /></div>
@@ -219,7 +223,7 @@ export default function SessionsPage() {
             <div className="ops-panel-header"><div><h2>報名概況</h2><p>
               {current.status === 'done' || current.status === 'cancelled'
                 ? `名冊 ${rosterOf(current.id).length} 人（場次已結束，不再佔用名額）`
-                : `已報名 ${current.bookedCount}／名額 ${current.capacity}`}
+                : parentDraft ? `已錄取 ${current.bookedCount}／1 組` : `已報名 ${current.bookedCount}／名額 ${current.capacity}`}
             </p></div></div>
             <SessionRosterPanel
               session={current}

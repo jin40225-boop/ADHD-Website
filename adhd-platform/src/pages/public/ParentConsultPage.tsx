@@ -7,7 +7,7 @@ import './parent-consult.css';
 export default function ParentConsultPage() {
   return <>
     <div className="max-w-5xl mx-auto px-4 pb-10 text-brown">
-      <section className="sy-plan pc-panel" aria-label="親職線上諮詢活動預告">
+      <section className="sy-plan pc-panel" aria-label="親職線上諮詢報名">
         <header id="about">
           <strong>成人 ADHD／專業志工　免費線上服務</strong>
           <h1>親職線上諮詢</h1>
@@ -23,7 +23,7 @@ export default function ParentConsultPage() {
           <span><Video size={20} aria-hidden />Google Meet 線上進行</span>
           <span><CalendarDays size={19} aria-hidden />每時段可多人申請，錄取一組</span>
         </div>
-        <p className="my-4">開放申請後，同一時段可收多份申請，經篩選後每時段只錄取一組。收到錄取確認才算預約成功。</p>
+        <p className="my-4">同一時段可收多份申請，經篩選後每時段只錄取一組。收到錄取確認才算預約成功。</p>
         <ParentNotice />
       </section>
     </div>

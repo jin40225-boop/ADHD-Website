@@ -13,11 +13,11 @@ export interface SubmittedMessage {
 const MESSAGES: Record<string, SubmittedMessage> = {
   'peer-group': {
     title: '報名完成！',
-    lines: ['不用等審核，時間到直接上線就可以。', '會議連結會在聚會前寄到你的信箱。', '前一天還沒收到連結，請來信。'],
+    lines: ['不用等審核，以下場次已為您保留名額。', '會議連結會在聚會前寄到你的信箱。', '前一天還沒收到連結，請來信。'],
   },
   parent: {
-    title: '已經幫你保留所選的時段',
-    lines: ['我們確認後會寄信給你，收到確認信才算預約成功。'],
+    title: '已收到你的親職諮詢申請',
+    lines: ['目前正在等候篩選，收到錄取通知才算預約成功。請留意報名時填寫的電子信箱。'],
   },
   navigator: {
     title: '已收到你的申請',

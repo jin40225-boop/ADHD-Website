@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import type { FormField, FormSchema } from '@contracts/types';
 import { CheckboxGroup } from '@/components/ui/FormField';
 import { RadioGroup } from '@/components/ui/FormField';
@@ -16,6 +16,8 @@ import {
 import type { FormAnswer, FormAnswers, FormGroupItem } from './form-utils';
 
 export interface SchemaFormProps {
+  renderSessionPicker?: (field: FormField, value: FormAnswer, error: string | undefined, change: (ids: string[]) => void) => ReactNode;
+  reviewLabel?: string;
   /** Field schema supplied by the project configuration. */ schema: FormSchema;
   /** Receives validated answers only after the user confirms the review page. */ onSubmit: (answers: FormAnswers) => void | Promise<void>;
   /** Values used when editing a draft. */ initialValues?: FormAnswers;
@@ -24,7 +26,7 @@ export interface SchemaFormProps {
 }
 
 /** Dynamic public form with staged steps, client validation, error focus, and a confirmation step. */
-export function SchemaForm({ schema, onSubmit, initialValues, submitLabel = '確認送出', disabled = false }: SchemaFormProps) {
+export function SchemaForm({ renderSessionPicker, reviewLabel, schema, onSubmit, initialValues, submitLabel = '確認送出', disabled = false }: SchemaFormProps) {
   const initial = useMemo(() => createAnswers(schema, initialValues), [schema, initialValues]);
   const stages = useMemo(() => stagesOf(schema), [schema]);
   const [answers, setAnswers] = useState<FormAnswers>(initial);
@@ -70,7 +72,13 @@ export function SchemaForm({ schema, onSubmit, initialValues, submitLabel = '確
                 .map((field) => (
                   <div key={field.key}>
                     <dt>{field.label}</dt>
-                    <dd>{displayAnswer(field, answers[field.key])}</dd>
+                    <dd>{field.key==='sessionIds' && renderSessionPicker
+                      ? <ul className="sy-summary">{normalizeOptions(field.options)
+                          .filter(o=>Array.isArray(answers[field.key]) && (answers[field.key] as unknown[]).includes(o.value))
+                          .map(o=><li key={o.value} className={o.label.startsWith('大A新手場')?'sy-early':'sy-late'}>
+                            <b>{o.label.split('｜')[0]}</b><span>{o.label.split('｜')[1]?.split('（')[0]}</span>
+                          </li>)}</ul>
+                      : displayAnswer(field, answers[field.key])}</dd>
                   </div>
                 ))}
             </dl>
@@ -97,13 +105,18 @@ export function SchemaForm({ schema, onSubmit, initialValues, submitLabel = '確
       ) : null}
       {stage.intro ? <p className="schema-form__intro">{stage.intro}</p> : null}
       {visibleFields.map((field) => (
-        <div key={field.key} ref={errors[field.key] ? firstErrorRef : undefined}>
-          {renderField(field, answers, errors, updateAnswer)}
+        <div key={field.key} ref={Object.keys(errors).find(k=>errors[k])?.split('.')[0] === field.key ? firstErrorRef : undefined}>
+          {field.key === 'sessionIds' && renderSessionPicker
+            ? renderSessionPicker(field, answers[field.key], errors[field.key], ids => {
+                updateAnswer(field.key, ids);
+                if (ids.length) setErrors(current => ({ ...current, [field.key]: '' }));
+              })
+            : renderField(field, answers, errors, updateAnswer)}
         </div>
       ))}
       <div className="schema-form__actions">
         {stageIndex > 0 ? <WarmButton type="button" variant="secondary" onClick={() => backToStage(stageIndex - 1)} disabled={disabled}>← 上一步</WarmButton> : null}
-        <WarmButton type="submit" disabled={disabled}>{isLastStage ? submitLabel : '下一步 →'}</WarmButton>
+        <WarmButton type="submit" disabled={disabled}>{isLastStage ? (reviewLabel ?? submitLabel) : '下一步 →'}</WarmButton>
       </div>
     </form>
   );
