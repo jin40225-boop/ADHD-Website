@@ -435,12 +435,10 @@ if (read('src/admin/operations/api.ts').includes('mapMailStatus(row.email_thread
 }
 requireText('src/admin/AdminShell.tsx', ['applyPageMetadata(location.pathname)']);
 requireText('src/routes/PublicLayout.tsx', ['overflow-x-hidden']);
-// 四個公開頁的場次一律讀 sessions_public：即將場次走 UpcomingSessions，
-// 歷史場次走 SessionHistory（status='done'）。手寫場次卡與寫死的 Meet 連結
-// 已全數下架，頁尾聯繫區統一為 LineContact（內嵌 QR＋可用的複製鈕）。
-for (const page of ['HomePage', 'PeerGroupPage', 'ParentConsultPage', 'NavigatorConsultPage']) {
+// 116 年預告與正式場次分開。歷年活動留在首頁，已結束的服務只導回首頁。
+for (const page of ['HomePage', 'PeerGroupPage', 'ParentConsultPage','CareerConsultPage']) {
   const path = `src/pages/public/${page}.tsx`;
-  requireText(path, ['<SessionHistory', '<LineContact />']);
+  requireText(path, ['<LineContact />',page==='HomePage'||page==='CareerConsultPage'?'<SessionHistory':'<Schedule116']);
   const source = read(path);
   if (source.includes('meet.google.com')) throw new Error(`${path} still hard-codes Meet links.`);
   if (source.includes('id="copyButton"')) throw new Error(`${path} still uses the handler-less copy button.`);
@@ -701,12 +699,22 @@ requireText('src/components/RegisterCta.tsx', [
     throw new Error('RegisterCta.tsx disables the button; a full session list must never block the registration path.');
   }
 }
-// 四個服務頁都換成同一顆；舊的寫死連結不得殘留（殘留就是又一頁永遠喊可報名）。
+// 正式受理的服務保留共用報名入口。預告不可呈現報名按鈕，舊網址需能到達說明頁。
+requireText('src/pages/public/NavigatorConsultPage.tsx',['<Navigate replace to="/"']);
+requireText('src/router.tsx',[`'navigator/register', element: <Navigate replace to="/"`]);
+for (const [name,slug] of [['ParentConsultPage','parent'],['PeerGroupPage','peer-group']]) {
+  const path = 'src/pages/public/'+name+'.tsx';
+  requireText(path,['<Schedule116 service="'+slug+'"']);
+  requireText('src/router.tsx',["'"+slug+"/register', element: <Navigate replace to=\"/"+slug+"\""]);
+  if (/RegisterCta|\/register|AboutFounder|ActivityCarousel/.test(withoutComments(read(path)))) throw Error(path+' 預告不可混入舊報名或具名宣傳');
+}
+requireText('src/components/ServiceYear.tsx',['尚未開放報名','Asia/Taipei','2027-01-10','2027-02-13','2027-03-14','免責聲明','非諮商或醫療']);
+for(const file of ['src/components/ServiceYear.tsx','src/pages/public/HomePage.tsx','src/routes/PublicLayout.tsx','src/components/JourneyIntegrationHero.tsx']){
+ if (/meet\.google\.com|\/navigator|\/(parent|peer-group)\/register|心理師導航|親職指導/.test(withoutComments(read(file)))) throw Error(file+' 含停用服務、舊報名入口或會議網址');
+}
 const registerCtaPages = [
   ['src/pages/public/CareerConsultPage.tsx', 'career'],
-  ['src/pages/public/ParentConsultPage.tsx', 'parent'],
-  ['src/pages/public/PeerGroupPage.tsx', 'peer-group'],
-  ['src/pages/public/NavigatorConsultPage.tsx', 'navigator'],
+
 ];
 for (const [page, slug] of registerCtaPages) {
   requireText(page, [`<RegisterCta slug="${slug}" />`]);
@@ -743,22 +751,10 @@ requireText('src/pages/public/HomePage.tsx', ['<CollapsibleSection', '<ServiceSu
 if (withoutComments(read('src/pages/public/HomePage.tsx')).includes('<AboutFounder')) {
   throw new Error('HomePage.tsx now renders <AboutFounder />; the home page must keep its own full-length introduction.');
 }
-// 一個字都不准刪：卡內原文必須還在檔案裡，只是被收進摺疊。
-requireText('src/pages/public/HomePage.tsx', [
-  '各位大A夥伴大家好，我是彥宇！',
-  '如果你覺得生活有些卡關，想釐清自己目前的心理狀態',
-  '在陪伴 ADHD 孩子的路上，您是否時常感到心力交瘁',
-  '⚠️ 【重要提醒：這樣才算報名成功！】',
-]);
-// 同一段自我介紹原本在首頁與四個服務頁各出現一次全文；服務頁改成兩行引言＋展開全文。
-for (const page of [
-  'src/pages/public/CareerConsultPage.tsx',
-  'src/pages/public/ParentConsultPage.tsx',
-  'src/pages/public/PeerGroupPage.tsx',
-  'src/pages/public/NavigatorConsultPage.tsx',
-]) {
-  requireText(page, ['<AboutFounder variant="collapsed" />']);
-}
+// 116 年改採去姓名預告，首頁保留服務入口與 115 年回顧。
+requireText('src/pages/public/HomePage.tsx',['<Schedule116 />','<Year115 />',"{slug==='career' && <RegisterCta"]);
+requireText('src/pages/public/ParentConsultPage.tsx',['為什麼孩子老是改不了','<ParentNotice','每時段']);
+requireText('src/pages/public/PeerGroupPage.tsx',['14:00–15:30','15:30–17:00','兩場都參加']);
 // 預設仍是完整版：既有呼叫端（協辦活動頁）不改也不會變。
 requireText('src/components/AboutFounder.tsx', ["variant = 'full'", "variant === 'collapsed'"]);
 console.log('WP9 home-page consolidation checks passed.');

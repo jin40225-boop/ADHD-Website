@@ -14,17 +14,14 @@ import { Link } from 'react-router-dom';
 import { Clock, Edit3, Info } from 'lucide-react';
 import { UpcomingSessions } from '@/components/UpcomingSessions';
 import { SessionHistory } from '@/components/SessionHistory';
-import { AboutFounder } from '@/components/AboutFounder';
 import { RegisterCta } from '@/components/RegisterCta';
 import { DonateFooter } from '@/components/DonateFooter';
 import { LineContact } from '@/components/LineContact';
-import { ActivityCarousel } from '@/components/ActivityCarousel';
 
 export default function CareerConsultPage() {
   return (
     <div className="min-h-screen bg-cream text-brown font-body">
       {/* 海報放在最上面：從社群連過來的人是先看到海報才點進來的，第一眼要對得上。 */}
-      <ActivityCarousel page="career" />
       <header className="hero-section pt-10 mb-16" id="about">
         <div className="absolute top-20 right-[-50px] w-96 h-96 opacity-40 animate-blob pointer-events-none">
           <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><path d="M44.7,-76.4C58.9,-69.2,71.8,-59,79.6,-45.3C87.4,-31.7,90.2,-14.8,88.2,0.8C86.2,16.5,79.4,30.9,70.1,43.1C60.8,55.3,49,65.3,35.5,72.5C22,79.7,6.7,84.1,-8.9,83.9C-24.5,83.7,-40.4,78.9,-53.2,69.7C-66,60.5,-75.7,46.9,-81.3,31.8C-86.9,16.7,-88.4,0,-85.2,-15.2C-82,-30.4,-74.1,-44.1,-62.8,-52.9C-51.5,-61.7,-36.8,-65.7,-23.4,-73.1C-10,-80.5,2.1,-91.3,16.1,-90.8C30.1,-90.3,46,-83.5,44.7,-76.4Z" fill="#FFD6BA" transform="translate(100 100)"></path></svg>
@@ -73,7 +70,6 @@ export default function CareerConsultPage() {
                   <Info className="w-6 h-6" /> 服務資訊
                 </h4>
                 <ul className="text-brown space-y-2 font-bold list-disc list-inside text-sm">
-                  <li><strong>專屬團隊：</strong> 大A社工督導 彥宇 × 諮商心理師 宋致靜（鏡子） × 職能治療師 況況</li>
                   <li><strong>服務內容：</strong> 單次一小時免費公益線上諮詢（Google Meet 進行，多對一）</li>
                   <li><strong>服務頻率：</strong> 每兩個月辦理一次，固定雙月場次</li>
                   <li><strong>場次時段：</strong> 每場開放數個 1 小時時段，每個時段 1 位</li>
@@ -110,7 +106,7 @@ export default function CareerConsultPage() {
             <div className="bg-red-50 border-l-8 border-accent-pink p-6 rounded-r-2xl">
               <h4 className="font-bold text-brown text-xl mb-3 flex items-center gap-2">🔒 你的資料會怎麼被使用</h4>
               <ul className="text-brown space-y-2 font-bold list-disc list-inside text-sm">
-                <li>報名後由社工（大A彥宇）進行前置初評，釐清你的核心困擾。</li>
+                <li>報名後由社工進行前置初評，釐清你的核心困擾。</li>
                 <li>諮詢前，我會把你的求助脈絡整理成<strong>去識別化</strong>的「行前資料包」交給專業夥伴，讓對方在諮詢前就精準掌握狀況——<strong>資料包內不含姓名等可辨識身分的資訊</strong>。</li>
                 <li>視訊連結建立、時間管理、諮詢後的滿意度與回饋收集，都由我負責，不需要你額外處理。</li>
               </ul>
@@ -144,7 +140,6 @@ export default function CareerConsultPage() {
         </section>
       </div>
 
-      <AboutFounder variant="collapsed" />
       <LineContact />
       <DonateFooter />
     </div>

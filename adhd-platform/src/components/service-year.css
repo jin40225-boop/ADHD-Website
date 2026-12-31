@@ -1,0 +1,48 @@
+.sy-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:22px 0}
+.sy-options>strong{grid-column:1/-1;font-size:20px}
+.sy-early,.sy-late,.sy-both{display:grid;border-radius:14px;padding:12px 14px;line-height:1.55;border:2px solid var(--edge);background:var(--tint);color:var(--ink);font-size:18px}
+.sy-early{--ink:#743605;--edge:#dfaa65;--tint:#fff3dd}
+.sy-late{--ink:#10534e;--edge:#75b9ae;--tint:#e4f7f0}
+.sy-both{--ink:#533d69;--edge:#bca1d4;--tint:#f5eefc}
+.sy-plan,.sy-recap{color:#49352c;background:#fffdf7;border:2px solid #543b32;border-radius:24px;box-shadow:5px 5px 0 #543b3224;margin:28px auto;padding:clamp(16px,3vw,36px);font-size:18px;line-height:1.7}
+.sy-plan header span,.sy-recap summary span{color:#17615b;font-weight:800}
+.sy-plan h2,.sy-recap h2{font-size:clamp(24px,4vw,36px);line-height:1.35;font-weight:900;margin:.35em 0}
+.sy-days,.sy-recap dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:20px}
+.sy-plan header a{color:#14554e;text-decoration:underline;text-underline-offset:4px}
+.sy-recap summary{font-size:20px;font-weight:900;cursor:pointer;min-height:44px;line-height:1.8}
+.sy-recap dl>div{padding:12px;background:#f7eedb;border-radius:12px;display:flex;flex-direction:column-reverse}
+.sy-recap dd{font-size:36px;color:#17594f;font-weight:900;line-height:1.2}
+.sy-recap table{font-size:16px;width:100%;margin:16px 0;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.sy-recap td,.sy-recap th{padding:8px 3px;text-align:right;border-bottom:1px solid #dfd5c2}
+.sy-recap th:first-child,.sy-recap caption{text-align:left}
+.sy-recap p{margin-top:12px}
+@media(max-width:760px){.sy-days,.sy-recap dl{grid-template-columns:1fr}.sy-recap table{font-size:14px}.sy-recap dl>div{flex-direction:row;justify-content:space-between;align-items:center}.sy-recap summary span{display:block}}
+.pc-panel h1{font-size:1.65em;font-weight:900}
+.pc-panel .pc-question{font-size:1.2em;font-weight:800}
+.pc-panel .pc-meta{display:flex;gap:1em;flex-wrap:wrap;font-weight:700;margin-top:1em}
+.pc-panel .pc-meta span{display:flex;align-items:center;gap:.4em}
+.pc-panel header>p{margin-block:.8em}
+.plan-dates{grid-column:1/-1;background:#f5f7ee;padding:clamp(14px,2vw,26px);border-radius:16px;margin:1rem auto;width:100%;font-size:1.1rem;line-height:1.6}
+.plan-dates h2,.sy-plan h2{text-wrap:balance}
+.plan-dates h2{font-weight:900;font-size:1.3em;margin:0 0 .4em}
+.plan-flag{display:inline-block;color:#713304;background:#ffe8bc;padding:.22em .8em;border-radius:12px}
+.plan-calendar,.plan-links{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:1em;font-weight:800;text-align:center}
+.plan-calendar time{padding:8px 2px;color:#114f48;border:1px solid #83b3a8;border-radius:12px;background:white}
+.plan-links{grid-template-columns:repeat(2,1fr)}
+.plan-links a{display:grid;place-items:center;background:#165b51;color:white;padding:14px;border-radius:12px}
+.plan-links a:hover{text-decoration:underline}
+.parent-notice{border-top:1px solid #b39e92;margin-top:1em;padding-top:.5em}
+.parent-notice p{margin:.5em 0}
+@media(max-width:760px){.plan-calendar,.plan-links,.sy-options{grid-template-columns:1fr}.plan-calendar{gap:5px}.plan-calendar time{padding:4px}}
+@media screen and (min-width:1024px){
+ html:has(#public-main .plan-calendar){font-size:clamp(18px,1.32vw,21px)}
+ #public-main:has(.plan-calendar) :is(.max-w-4xl,.max-w-5xl){max-width:min(94vw,1580px)}
+ #public-main .pc-panel{padding:clamp(26px,2.4vw,42px)}
+ #public-main .pc-panel header p{max-width:none}
+ #public-main :is(.sy-plan,.sy-recap,.pc-panel header p,.parent-process,.parent-notice,.sy-picker,.sy-options,.sy-early,.sy-late,.sy-both){font-size:clamp(20px,1.53vw,24px)}
+ #public-main .pc-panel h1{font-size:clamp(40px,3.3vw,54px)}
+ #public-main .pc-panel header .pc-question{font-size:clamp(28px,2.1vw,36px)}
+ #public-main .pc-panel header{display:grid;grid-template-columns:1.15fr 1fr;gap:12px 3%}
+ #public-main .pc-panel header>:is(h1,strong,.pc-question){grid-column:1/-1;margin:0}
+ #public-main .pc-panel header p{margin:0;line-height:1.65}
+}

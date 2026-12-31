@@ -18,7 +18,7 @@ const SLIDES = [
     alt: '家庭與工作者共同把經驗整理成支持地圖的水彩場景',
     kicker: '把走過的路整理成入口',
     title: '讓需要的人，少繞一點路',
-    copy: '家長支持、成人同儕、心理師導航、職場生活與合作活動，都能從這裡直接開始。',
+    copy: '家長支持、成人同儕、職場生活與合作活動，都能從這裡直接開始。',
   },
   {
     image: `${BASE}assets/journey/hero-network.webp`,
@@ -30,9 +30,8 @@ const SLIDES = [
 ] as const;
 
 const SERVICES = [
-  { to: '/parent', mark: '家', label: '家長支持', note: '親職諮詢與陪伴' },
-  { to: '/peer-group', mark: '伴', label: '成人同儕', note: '大A線上互助聚會' },
-  { to: '/navigator', mark: '航', label: '心理師導航', note: '釐清狀態與下一步' },
+  { to: '/parent', mark: '家', label: '家長支持', note: '親職線上諮詢' },
+  { to: '/peer-group', mark: '伴', label: '成人同儕', note: '新手場與線上聚會' },
   { to: '/career', mark: '職', label: '職場與生活', note: '任務、人際與適應' },
   { to: '/co-host', mark: '聚', label: '協辦活動', note: '社群與合作活動' },
 ] as const;

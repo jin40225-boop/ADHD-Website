@@ -17,7 +17,6 @@ import {
   Heart,
   Mail,
   MapPin,
-  MessageCircle,
   Mic,
   Users,
 } from 'lucide-react';
@@ -60,8 +59,7 @@ const SERVICE_GROUPS: { title: string; note: string; items: ServiceLink[] }[] = 
     title: '想找人談談',
     note: '3 條線',
     items: [
-      { to: '/navigator', label: '心理師諮詢', desc: 'ADHD 心理師導航與諮詢服務。', icon: MessageCircle, tone: 'talk' },
-      { to: '/parent', label: '家長諮詢', desc: '給家長的 ADHD 支持與諮詢。', icon: Heart, tone: 'talk' },
+      { to: '/parent', label: '親職線上諮詢', desc: '給家長的 ADHD 支持與諮詢。', icon: Heart, tone: 'talk' },
       { to: '/career', label: '職場諮詢', desc: '把職場與生活的卡關，拆成可以開始的結構化策略。', icon: Briefcase, tone: 'talk' },
     ],
   },

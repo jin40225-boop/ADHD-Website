@@ -12,8 +12,7 @@ import { applyPageMetadata } from '@/routes/page-metadata';
 const NAV = [
   { to: '/', label: '首頁', end: true },
   { to: '/peer-group', label: '互助聚會' },
-  { to: '/navigator', label: '心理師諮詢' },
-  { to: '/parent', label: '家長諮詢' },
+  { to: '/parent', label: '親職線上諮詢' },
   { to: '/career', label: '職場諮詢' },
   { to: '/co-host', label: '協辦活動' },
   { to: '/map', label: '就醫推薦' },
@@ -56,11 +55,11 @@ export default function PublicLayout() {
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden bg-cream bg-dots">
       <a className="skip-to-main" href="#public-main">跳至主要內容</a>
-      <NavBar brand="大A彥宇" homeHref="/" items={items} linkAs={RouterAnchor} />
+      <NavBar brand="ADHD 家長支持平台" homeHref="/" items={items} linkAs={RouterAnchor} />
       <main id="public-main" tabIndex={-1} className="flex-1">
         <Outlet />
       </main>
-      <Footer
+      <Footer brand="ADHD 家長支持平台"
         links={[
           { label: '來信打氣', href: 'mailto:jin40225@gmail.com' },
           { label: '互助聚會', href: '/peer-group' },
